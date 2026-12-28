@@ -1,0 +1,34 @@
+# Agent Status
+
+A small Mac window that lists Claude, Codex and Antigravity sessions as **Needs you**, **Working** or **Finished**.
+It only watches: there is nothing to approve or answer in it, and it runs locally on one Mac.
+
+```sh
+sh scripts/check.sh   # checks on made-up sessions
+sh scripts/build.sh   # builds "build/Agent Status.app"
+```
+
+Only Apple's Command Line Tools are needed, not Xcode. That is why the code avoids `@State` and other SwiftUI macros.
+
+## Rules
+
+- Never write to another tool's files, change its settings or add hooks to it.
+- Never go online. Never read `auth.json`, `*.key` files or tokens.
+- Message text may be checked for a closing question mark. It is never shown, kept or logged.
+- One tool failing must not hide the others.
+
+## Where each state comes from
+
+| | List | Working / finished | Needs you |
+|---|---|---|---|
+| Claude | `~/.claude/sessions/*.json`, plus the app's session records | `status` is `busy` / `idle` | `status` is `waiting` |
+| Codex | `threads` in `~/.codex/state_N.sqlite` | `task_started` / `task_complete` / `turn_aborted` in the chat's log | open permission call while `approvals_reviewer` is `user`, or an open `request_user_input` |
+| Antigravity | `conversation_summaries.db` | `status` is `…RUNNING` / `…IDLE` | a step with status 9 in `conversations/<id>.db` |
+
+In all three, a finished turn whose last message ends with a question also counts as **Needs you**, for up to a day.
+Finished sessions stay for an hour. Codex's automatic review sessions are hidden.
+
+These are the tools' private formats, seen working on 29 December 2026 (Claude 2.1.358, Codex 0.180 alpha, Antigravity 2.42).
+An update can change them. Not yet seen live: Claude plan approvals and permission prompts, and Codex `require_escalated` or question prompts waiting for a person.
+
+`Checks/dump.swift` prints what the window would show; `Checks/preview.swift` draws it with sample sessions.

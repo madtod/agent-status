@@ -1,0 +1,134 @@
+import Foundation
+
+/// Codex lists its chats in a database and logs each turn as it happens.
+/// The log says when a turn starts and ends, and which permission requests are still open.
+final class CodexReader {
+    struct Turn {
+        var running = false
+        var started: Date?, finished: Date?
+        var outcome = Outcome.done
+        var asked = false
+        var youApprove = false
+        /// Calls without a result yet, in order.
+        var open: [(id: String, name: String, asksPermission: Bool, asksInput: Bool)] = []
+    }
+    private struct Log { var offset: UInt64 = 0; var turn = Turn() }
+    private var logs: [String: Log] = [:]
+
+    func read(_ context: Context) throws -> [Session] {
+        let home = context.path(".codex")
+        guard Files.exists(home), let state = Files.newestVersion(in: home, prefix: "state_") else { return [] }
+        let since = String(Int((context.now.timeIntervalSince1970 - Limits.question) * 1000))
+        let chats = try Database.query(state, """
+            select id, name, title, cwd, rollout_path, updated_at_ms from threads
+            where archived = 0 and thread_source = 'user' and updated_at_ms > cast(? as integer)
+            order by updated_at_ms desc limit 60
+            """, [since])
+        let appOpen = context.processes.values.contains {
+            $0.hasSuffix("/codex") || $0.contains("/ChatGPT.app/Contents/MacOS/") || $0.contains("/Codex.app/Contents/MacOS/")
+        }
+        return chats.compactMap { chat in
+            guard let id = chat["id"] as? String, let path = chat["rollout_path"] as? String else { return nil }
+            let turn = follow(URL(fileURLWithPath: path))
+            let updated = date(milliseconds: chat["updated_at_ms"]) ?? context.now
+            let name = chat["name"] as? String
+            var row = Session(tool: .codex, key: id,
+                              title: shortTitle(name?.isEmpty == false ? name : chat["title"] as? String),
+                              project: projectName(chat["cwd"] as? String),
+                              group: .working, detail: "thinking", since: turn.started ?? updated)
+            guard turn.running else {
+                guard let end = turn.finished else { return nil }
+                return ended(row, outcome: turn.outcome, asked: turn.asked, at: end, now: context.now)
+            }
+            // Codex was closed in the middle of a turn.
+            guard appOpen else { return ended(row, outcome: .stopped, asked: false, at: updated, now: context.now) }
+            if turn.open.contains(where: \.asksInput) {
+                row.group = .needsYou; row.detail = "waiting for your answer"; row.since = updated
+            } else if turn.youApprove && turn.open.contains(where: \.asksPermission) {
+                row.group = .needsYou; row.detail = "waiting for approval"; row.since = updated
+            } else {
+                row.detail = activity(turn.open.last?.name)
+            }
+            row.subagents = runningSubagents(of: id, state, home)
+            return row
+        }
+    }
+
+    private func runningSubagents(of id: String, _ state: URL, _ home: URL) -> Int {
+        let children = (try? Database.query(state, """
+            select t.rollout_path from thread_spawn_edges e join threads t on t.id = e.child_thread_id
+            where e.parent_thread_id = ? order by t.updated_at_ms desc limit 12
+            """, [id])) ?? []
+        return children.filter { child in
+            guard let path = child["rollout_path"] as? String else { return false }
+            return follow(URL(fileURLWithPath: path)).running
+        }.count
+    }
+
+    /// Reads only what was added to a log since the last look.
+    func follow(_ url: URL) -> Turn {
+        var log = logs[url.path] ?? Log()
+        guard let size = Files.stamp(url)?.size else { return log.turn }
+        if size < log.offset { log = Log() }
+        guard size > log.offset else { return log.turn }
+        let data: Data
+        if log.offset == 0 {
+            // First look: start at the newest turn instead of reading the whole history.
+            guard let all = try? Data(contentsOf: url, options: .mappedIfSafe) else { return log.turn }
+            var start = all.startIndex
+            if let mark = all.range(of: Data(#""type":"task_started""#.utf8), options: .backwards) {
+                start = all[..<mark.lowerBound].lastIndex(of: 0x0A).map { $0 + 1 } ?? all.startIndex
+            }
+            data = all[start...]
+            log.offset = UInt64(start - all.startIndex)
+        } else {
+            guard let handle = try? FileHandle(forReadingFrom: url) else { return log.turn }
+            defer { try? handle.close() }
+            try? handle.seek(toOffset: log.offset)
+            guard let added = try? handle.readToEnd() else { return log.turn }
+            data = added
+        }
+        // Keep a half-written last line for next time.
+        guard let last = data.lastIndex(of: 0x0A) else { logs[url.path] = log; return log.turn }
+        for line in data[data.startIndex...last].split(separator: 0x0A) { Self.apply(line, to: &log.turn) }
+        log.offset += UInt64(last + 1 - data.startIndex)
+        logs[url.path] = log
+        return log.turn
+    }
+
+    private static let markers = ["task_started", "task_complete", "turn_aborted", "turn_context", "_call"].map { Data($0.utf8) }
+
+    static func apply(_ line: Data, to turn: inout Turn) {
+        guard markers.contains(where: { line.range(of: $0) != nil }), let entry = Files.object(line),
+              let payload = entry["payload"] as? [String: Any] else { return }
+        let at = date(iso: entry["timestamp"] as? String)
+        if entry["type"] as? String == "turn_context" {
+            turn.youApprove = payload["approvals_reviewer"] as? String == "user"
+            return
+        }
+        guard let kind = payload["type"] as? String else { return }
+        switch kind {
+        case "task_started":
+            turn = Turn(running: true, started: at, youApprove: turn.youApprove)
+        case "task_complete":
+            turn.running = false; turn.finished = at; turn.open = []
+            let failed = payload["error"] != nil && !(payload["error"] is NSNull)
+            turn.outcome = failed ? .failed : .done
+            turn.asked = endsWithQuestion(payload["last_agent_message"] as? String ?? "")
+        case "turn_aborted":
+            turn.running = false; turn.finished = at; turn.open = []; turn.outcome = .stopped; turn.asked = false
+        default:
+            guard let id = payload["call_id"] as? String else { return }
+            if kind.hasSuffix("call_output") {
+                turn.open.removeAll { $0.id == id }
+            } else if kind.hasSuffix("_call") {
+                let name = payload["name"] as? String ?? kind
+                let input = payload["input"] as? String ?? payload["arguments"] as? String ?? ""
+                let asks = input.contains("permissions__request_permissions") || input.contains("require_escalated")
+                    || name.contains("request_permissions")
+                let inner = name == "exec" && input.contains("apply_patch") ? "apply_patch" : name
+                turn.open.append((id, inner, asks, name == "request_user_input"))
+            }
+        }
+    }
+}

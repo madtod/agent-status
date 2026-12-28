@@ -1,0 +1,170 @@
+import Foundation
+import SQLite3
+
+// Replays the states recorded in the live check of 29 December 2026, using made-up sessions in a temporary folder.
+var failures = 0, passed = 0
+func expect(_ name: String, _ ok: Bool, _ got: Any = "") {
+    if ok { passed += 1 } else { failures += 1; print("FAIL", name, got) }
+}
+
+final class Home {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("agent-status-checks-" + UUID().uuidString)
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    var processes: [Int32: String] = [
+        10: "/x/claude.app/Contents/MacOS/claude", 20: "/Applications/ChatGPT.app/Contents/Resources/codex",
+        30: "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+    ]
+    let board = Board()
+    deinit { try? FileManager.default.removeItem(at: url) }
+
+    func ms(_ ago: Double) -> Int { Int((now.timeIntervalSince1970 - ago) * 1000) }
+    func iso(_ ago: Double) -> String { ISO8601DateFormatter().string(from: now.addingTimeInterval(-ago)).replacingOccurrences(of: "Z", with: ".123Z") }
+    func write(_ path: String, _ text: String, append: Bool = false) {
+        let file = url.appendingPathComponent(path)
+        try! FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let old = append ? (try? String(contentsOf: file, encoding: .utf8)) ?? "" : ""
+        try! (old + text).write(to: file, atomically: true, encoding: .utf8)
+    }
+    func line(_ o: [String: Any]) -> String { String(data: try! JSONSerialization.data(withJSONObject: o, options: .withoutEscapingSlashes), encoding: .utf8)! + "\n" }
+    func sql(_ path: String, _ statements: String) {
+        let file = url.appendingPathComponent(path)
+        try! FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var db: OpaquePointer?
+        sqlite3_open(file.path, &db)
+        if sqlite3_exec(db, statements, nil, nil, nil) != SQLITE_OK { print("fixture:", String(cString: sqlite3_errmsg(db))); failures += 1 }
+        sqlite3_close(db)
+    }
+    func read() -> Snapshot { board.read(Context(home: url, now: now, processes: processes)) }
+
+    // Claude
+    func claude(_ id: String = "c1", status: String, waitingFor: String? = nil, changed: Double = 60, pid: Int = 10, prompted: Bool = true) {
+        var o: [String: Any] = ["pid": pid, "sessionId": id, "cwd": "/u/CursorDev/shop-sales/repo", "name": "Fix totals", "status": status, "statusUpdatedAt": ms(changed)]
+        if prompted { o["promptedAt"] = ms(300) }
+        if let waitingFor { o["waitingFor"] = waitingFor }
+        write(".claude/sessions/\(pid)-\(id).json", line(o))
+    }
+    func say(_ kind: String, _ content: Any, extra: [String: Any] = [:], id: String = "c1") {
+        write(".claude/projects/p/\(id).jsonl", line(["type": kind, "message": ["content": content]].merging(extra) { $1 }), append: true)
+    }
+    // Codex
+    func codexChat(_ id: String = "x1", source: String = "user", archived: Int = 0) {
+        let path = url.appendingPathComponent("logs/\(id).jsonl").path
+        sql(".codex/state_5.sqlite", """
+            create table if not exists threads(id text, name text, title text, cwd text, rollout_path text, updated_at_ms integer, archived integer, thread_source text);
+            create table if not exists thread_spawn_edges(parent_thread_id text, child_thread_id text, status text);
+            insert into threads values('\(id)','Add filter','long first message','/u/CursorDev/shop-inventory/worktrees/filter','\(path)',\(ms(30)),\(archived),'\(source)');
+            """)
+    }
+    func log(_ type: String, _ payload: [String: Any], ago: Double = 100, id: String = "x1") {
+        write("logs/\(id).jsonl", line(["timestamp": iso(ago), "type": type, "payload": payload]), append: true)
+    }
+    func codexTurn(_ id: String = "x1", reviewer: String) {
+        log("event_msg", ["type": "task_started"], ago: 200, id: id)
+        log("turn_context", ["approvals_reviewer": reviewer], id: id)
+    }
+    // Antigravity
+    func anti(status: String, step: Int, folder: String = "antigravity", id: String = "a1", parent: String = "", depth: Int = 0) {
+        let at = iso(120).replacingOccurrences(of: "T", with: " ").replacingOccurrences(of: ".123Z", with: ".801398+00:00")
+        sql(".gemini/\(folder)/conversation_summaries.db", """
+            create table if not exists conversation_summaries(conversation_id text, title text, workspace_uris text, status text, last_modified_time text, last_user_input_time text, parent_conversation_id text, nesting_depth integer, killed integer);
+            delete from conversation_summaries where conversation_id='\(id)';
+            insert into conversation_summaries values('\(id)','Booking form','["file:///u/My%20Apps/showroom"]','CASCADE_RUN_STATUS_\(status)','\(at)','\(at)','\(parent)',\(depth),0);
+            """)
+        sql(".gemini/\(folder)/conversations/\(id).db", "create table if not exists steps(idx integer, status integer); delete from steps; insert into steps values(0,3),(1,\(step));")
+    }
+    func antiSay(_ o: [String: Any], id: String = "a1") { write(".gemini/antigravity/brain/\(id)/.system_generated/logs/transcript.jsonl", line(o), append: true) }
+}
+
+func check(_ name: String, _ build: (Home) -> Void, _ test: (Snapshot, Home) -> Bool) {
+    let home = Home(); build(home)
+    let s = home.read()
+    expect(name, test(s, home), s)
+}
+func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEmpty && s.sessions.count == 1 && s.sessions[0].group == g && s.sessions[0].detail == detail }
+
+@main struct Checks {
+    static func main() {
+        text(); claude(); codex(); antigravity(); together()
+        print(failures == 0 ? "PASS: \(passed) checks" : "\(failures) of \(passed + failures) checks failed")
+        exit(failures == 0 ? 0 : 1)
+    }
+
+    static func text() {
+        for q in ["Shall I start?", "Done.\n\n**Want me to commit?**", "Ready? \n", "Go ahead (yes?)", "Продължавам ли?"] { expect("question: \(q)", endsWithQuestion(q)) }
+        for q in ["Done.", "Why? Because it was late.", "", "Is it ok? Yes.\n"] { expect("not a question: \(q)", !endsWithQuestion(q)) }
+        expect("project", projectName("/u/CursorDev/shop-sales/repo") == "shop-sales" && projectName("/u/shop-sales/worktrees/a") == "shop-sales" && projectName("/u/app/.claude/worktrees/a") == "app" && projectName(nil) == "no folder" && projectName("/u/Documents/Codex/2026-12-28/run-this") == "no project")
+        expect("title", shortTitle("  First line\nsecond") == "First line" && shortTitle("") == "Untitled session" && shortTitle(String(repeating: "a", count: 200)).count == 90)
+        expect("activity", activity("Bash") == "running a command" && activity("exec_command") == "running a command" && activity("Edit") == "editing files" && activity("Read") == "reading files" && activity(nil) == "thinking")
+        expect("nine-digit time", date(iso: "2026-12-28 22:38:50.801398123+00:00") == date(iso: "2026-12-28T22:38:50Z") && date(iso: "junk") == nil)
+    }
+
+    static func claude() {
+        check("claude working", { $0.claude(status: "busy"); $0.say("user", "hi"); $0.say("assistant", [["type": "tool_use", "name": "Bash"]]) }) { s, h in
+            only(s, .working, "running a command") && s.sessions[0].project == "shop-sales" && s.sessions[0].since == h.now.addingTimeInterval(-300) }
+        check("claude thinking after a step", { $0.claude(status: "busy"); $0.say("assistant", [["type": "tool_use", "name": "Bash"]]); $0.say("user", [["type": "tool_result"]]) }) { s, _ in only(s, .working, "thinking") }
+        check("claude question card", { $0.claude(status: "waiting", waitingFor: "input needed", changed: 45) }) { s, h in
+            only(s, .needsYou, "waiting for your answer") && s.sessions[0].since == h.now.addingTimeInterval(-45) }
+        check("claude permission prompt", { $0.claude(status: "waiting", waitingFor: "permission prompt") }) { s, _ in only(s, .needsYou, "waiting for approval") }
+        check("claude unknown wait", { $0.claude(status: "waiting") }) { s, _ in only(s, .needsYou, "waiting for you") }
+        check("claude done", { $0.claude(status: "idle"); $0.say("assistant", [["type": "text", "text": "All done."]]) }) { s, _ in only(s, .finished, "done") }
+        check("claude asked in chat", { $0.claude(status: "idle", changed: 7200); $0.say("assistant", [["type": "text", "text": "Shall I commit?"]]) }) { s, _ in only(s, .needsYou, "asked you a question") }
+        check("claude old question answered since", { $0.claude(status: "idle"); $0.say("assistant", [["type": "text", "text": "Ok?"]]); $0.say("user", "yes"); $0.say("assistant", [["type": "text", "text": "Done."]]) }) { s, _ in only(s, .finished, "done") }
+        check("claude question too old", { $0.claude(status: "idle", changed: 90000); $0.say("assistant", [["type": "text", "text": "Ok?"]]) }) { s, _ in s.sessions.isEmpty }
+        check("claude done too long ago", { $0.claude(status: "idle", changed: 4000); $0.say("assistant", [["type": "text", "text": "Done."]]) }) { s, _ in s.sessions.isEmpty }
+        check("claude stopped", { $0.claude(status: "idle"); $0.say("assistant", [["type": "text", "text": "Ok?"]]); $0.say("user", [["type": "text", "text": "[Request interrupted by user]"]]) }) { s, _ in only(s, .finished, "stopped") }
+        check("claude error", { $0.claude(status: "idle"); $0.say("assistant", [["type": "text", "text": "API Error"]], extra: ["isApiErrorMessage": true]) }) { s, _ in only(s, .finished, "stopped with an error") }
+        check("claude crashed session file", { $0.claude(status: "busy", pid: 99) }) { s, _ in s.sessions.isEmpty }
+        check("claude never used", { $0.claude(status: "idle", prompted: false) }) { s, _ in s.sessions.isEmpty }
+        check("claude closed by the app", { h in
+            h.write("Library/Application Support/Claude/claude-code-sessions/a/b/local_1.json", h.line(["cliSessionId": "c9", "title": "Notes", "cwd": "/u/docs", "lastActivityAt": h.ms(600), "completedTurns": 2]))
+            h.write("Library/Application Support/Claude/claude-code-sessions/a/b/local_2.json", h.line(["cliSessionId": "c8", "title": "Old", "cwd": "/u/docs", "lastActivityAt": h.ms(600), "completedTurns": 2, "isArchived": true]))
+        }) { s, _ in only(s, .finished, "done") && s.sessions[0].title == "Notes" }
+        check("claude subagents", { h in
+            h.claude(status: "busy"); h.say("user", "hi")
+            h.write(".claude/projects/p/c1/subagents/agent-1.jsonl", h.line(["type": "assistant", "message": ["stop_reason": "tool_use"]]))
+            h.write(".claude/projects/p/c1/subagents/agent-2.jsonl", h.line(["type": "assistant", "message": ["stop_reason": "end_turn"]]))
+            for n in 1...2 { try! FileManager.default.setAttributes([.modificationDate: h.now.addingTimeInterval(-5)], ofItemAtPath: h.url.appendingPathComponent(".claude/projects/p/c1/subagents/agent-\(n).jsonl").path) }
+        }) { s, _ in s.sessions.first?.subagents == 1 }
+    }
+
+    static func codex() {
+        let ask: [String: Any] = ["type": "custom_tool_call", "call_id": "1", "name": "exec", "input": "await tools.permissions__request_permissions({})"]
+        check("codex you approve", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("response_item", ask) }) { s, _ in only(s, .needsYou, "waiting for approval") && s.sessions[0].project == "shop-inventory" && s.sessions[0].title == "Add filter" }
+        check("codex automatic reviewer", { $0.codexChat(); $0.codexTurn(reviewer: "auto_review"); $0.log("response_item", ask) }) { s, _ in only(s, .working, "running a command") }
+        check("codex answered", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("response_item", ask); $0.log("response_item", ["type": "custom_tool_call_output", "call_id": "1"]) }) { s, _ in only(s, .working, "thinking") }
+        check("codex done", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("event_msg", ["type": "task_complete", "last_agent_message": "Done."]) }) { s, _ in only(s, .finished, "done") }
+        check("codex asked in chat", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("event_msg", ["type": "task_complete", "last_agent_message": "May I run it?"]) }) { s, _ in only(s, .needsYou, "asked you a question") }
+        check("codex failed", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("event_msg", ["type": "task_complete", "error": ["m": 1]]) }) { s, _ in only(s, .finished, "stopped with an error") }
+        check("codex interrupted", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("event_msg", ["type": "turn_aborted"]) }) { s, _ in only(s, .finished, "stopped") }
+        check("codex closed mid-turn", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.processes[20] = nil }) { s, _ in only(s, .finished, "stopped") }
+        check("codex hides reviewer and archived", { $0.codexChat("r", source: "guardian_review"); $0.codexTurn("r", reviewer: "x"); $0.codexChat("z", archived: 1); $0.codexTurn("z", reviewer: "x") }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
+        // The same reader has to follow a log as it grows, including a half-written line.
+        let h = Home(); h.codexChat(); h.codexTurn(reviewer: "user")
+        expect("codex follow: working", only(h.read(), .working, "thinking"))
+        let full = h.line(["timestamp": h.iso(1), "type": "response_item", "payload": ask]), cut = full.index(full.startIndex, offsetBy: 40)
+        h.write("logs/x1.jsonl", String(full[..<cut]), append: true)
+        expect("codex follow: half a line", only(h.read(), .working, "thinking"))
+        h.write("logs/x1.jsonl", String(full[cut...]), append: true)
+        expect("codex follow: prompt opens", only(h.read(), .needsYou, "waiting for approval"))
+        h.log("event_msg", ["type": "task_complete", "last_agent_message": "Done."])
+        expect("codex follow: finished", only(h.read(), .finished, "done"))
+        h.codexTurn(reviewer: "user")
+        expect("codex follow: next turn", only(h.read(), .working, "thinking"))
+    }
+
+    static func antigravity() {
+        check("antigravity waiting", { $0.anti(status: "RUNNING", step: 9) }) { s, h in only(s, .needsYou, "waiting for approval") && s.sessions[0].project == "showroom" && s.sessions[0].since == h.now.addingTimeInterval(-120) }
+        check("antigravity working", { $0.anti(status: "RUNNING", step: 8); $0.antiSay(["type": "PLANNER_RESPONSE", "tool_calls": [["name": "run_command"]]]) }) { s, _ in only(s, .working, "running a command") }
+        check("antigravity done", { $0.anti(status: "IDLE", step: 3); $0.antiSay(["type": "PLANNER_RESPONSE", "content": "Done."]) }) { s, _ in only(s, .finished, "done") }
+        check("antigravity asked in chat", { $0.anti(status: "IDLE", step: 3); $0.antiSay(["type": "PLANNER_RESPONSE", "content": "Shall I?"]) }) { s, _ in only(s, .needsYou, "asked you a question") }
+        check("antigravity error", { $0.anti(status: "IDLE", step: 3); $0.antiSay(["type": "ERROR_MESSAGE"]) }) { s, _ in only(s, .finished, "stopped with an error") }
+        check("antigravity closed mid-turn", { $0.anti(status: "RUNNING", step: 9); $0.processes[30] = nil }) { s, _ in only(s, .finished, "stopped") }
+        check("antigravity editor folder", { $0.anti(status: "RUNNING", step: 9, folder: "antigravity-ide") }) { s, _ in only(s, .needsYou, "waiting for approval") }
+        check("antigravity subagent", { $0.anti(status: "RUNNING", step: 8); $0.anti(status: "RUNNING", step: 8, id: "a2", parent: "a1", depth: 1) }) { s, _ in s.sessions.count == 1 && s.sessions[0].subagents == 1 }
+    }
+
+    static func together() {
+        check("nothing installed", { _ in }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
+        check("one broken tool keeps the others", { $0.claude(status: "busy"); $0.anti(status: "RUNNING", step: 9); $0.write(".codex/state_5.sqlite", "not a database, but long enough to look like a file") }) { s, _ in s.sessions.count == 2 && s.problems.keys.contains(.codex) }
+    }
+}
