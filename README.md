@@ -1,38 +1,101 @@
 # Agent Status
 
-A small Mac window that lists Claude, Codex and Antigravity sessions as **Needs you**, **Working** or **Finished**.
-Clicking a session opens its chat. The app itself only watches: there is nothing to approve or answer in it, and it runs locally on one Mac.
+A small Mac window that lists your Claude, Codex and Antigravity sessions as **Needs you**, **Working** or **Finished**,
+with recent ChatGPT chats and how much of your Claude and Codex plan limits is used.
+It only watches: clicking a session opens its chat, and there is nothing to approve or answer in the app itself.
 
-```sh
-sh scripts/check.sh   # checks on made-up sessions
-sh scripts/build.sh   # builds "build/Agent Status.app"
-sh scripts/install.sh # builds, then puts it in Applications and opens it
-```
+## What you need
 
-Only Apple's Command Line Tools are needed, not Xcode. That is why the code avoids `@State` and other SwiftUI macros.
+- A Mac with macOS 14 or later. Built and used on Apple silicon; Intel has not been tried.
+- Apple's free Command Line Tools. If you don't have them, run `xcode-select --install` in Terminal.
+- At least one of Claude (the desktop app's Code tab or Claude Code in a terminal), Codex in the ChatGPT app, or Antigravity.
+  Tools you don't have are simply not listed.
 
-The number on the Dock icon is how many sessions need you. The menu bar shows that number and how many are working.
-Closing the window leaves both running; quit from the menu bar or with ⌘Q.
+## Install
 
-A sound plays when a session starts to need you (Glass) or finishes (Pop), but not when you stop one yourself.
-Turn sounds off with the speaker in the window or **Play Sounds** in the menu bar.
+1. **Download it.** The repository is private, so ask its owner to invite your GitHub account. Then sign in on GitHub and choose
+   **Code → Download ZIP**, or use `git clone https://github.com/madtod/agent-status.git`.
+2. **Put the folder somewhere permanent**, not in Downloads. The Claude add-on is read from it.
+3. **Open Terminal in that folder:** type `cd `, drag the folder into the Terminal window and press Return.
+4. **Install the app:**
 
-**Plan limits** shows each limit with the time it was recorded:
+   ```sh
+   sh scripts/install.sh
+   ```
 
-- **Codex:** the `rate_limits` in its newest session log.
-- **Claude:** `~/Library/Application Support/Agent Status/claude-limits.json`, written by the small Claude add-on in `claude-mod`.
-  Claude tells the add-on the 5-hour and weekly percentages after a reply. The add-on saves those, the reset times and the time
-  of the reading, and nothing else. Without the add-on there is no Claude bar.
-- **Antigravity:** saves none, checked on 29 December 2026.
+   This builds it on your Mac, puts it in Applications and opens it. Send colleagues this repository, not the finished app:
+   it is not signed with an Apple developer account, so macOS is likely to block a copy that was downloaded.
+5. **Add the Claude limit bars** (optional, see below):
 
-To install the add-on for every Claude Code session on this Mac, or remove it (`claude` is Claude Code's command):
+   ```sh
+   sh scripts/install-mod.sh
+   ```
 
-```sh
-claude plugin marketplace add "$PWD/claude-mod" && claude plugin install agent-status-limits@agent-status
-claude plugin uninstall agent-status-limits@agent-status && claude plugin marketplace remove agent-status
-```
+   Then quit and reopen Claude, send any message, and wait for the reply.
 
-Claude reads it from this folder, so keep the folder in place. Open sessions pick it up when they restart.
+To have it open by itself, add Agent Status in System Settings → General → Login Items.
+
+## Using it
+
+- **Dock icon:** the number is how many sessions need you.
+- **Menu bar:** shows that number and how many are working. Its list opens a chat too.
+- **Closing the window** leaves both running. Quit from the menu bar or with ⌘Q.
+- **Sounds:** Glass when a session starts to need you, Pop when one finishes, none when you stop one yourself.
+  Turn them off with the speaker in the window or **Play Sounds** in the menu bar.
+- **Finished** sessions stay for an hour. A session that ended with a question counts as **Needs you** for up to a day.
+- **Online chats** are ChatGPT chats. They run on ChatGPT's servers, so there is no live status for them.
+
+## Plan limits and the Claude add-on
+
+| | Where the bar comes from |
+|---|---|
+| Codex | Its newest session log. Appears by itself once Codex has been used. |
+| Claude | The add-on in `claude-mod`. Needs a paid Claude plan; there are no plan limits with API billing. |
+| Antigravity | No bar: it saves no figure. |
+
+Each bar shows when its figure was recorded.
+
+Claude keeps no up-to-date figure where the app can read it, so the add-on (a Claude Code plugin, or "mod") does that. After a reply,
+Claude tells it the 5-hour and weekly percentages. It saves those, their reset times and the time of the reading to
+`~/Library/Application Support/Agent Status/claude-limits.json`. It saves no messages or sign-in details and does not go online.
+
+- **It runs in every Claude Code session on your Mac**, after a restart. `install-mod.sh` adds two entries to
+  `~/.claude/settings.json`: the add-on, and where to find it.
+- **The bars move only after a reply in Claude Code on this Mac.** Use on your phone or the web shows up at the next one.
+- **The weekly figure can be a point lower** than the one Claude shows.
+- **Claude may warn** that it could not check the add-on and that it might approve or rewrite tool calls. It does not:
+  all of its code is in `claude-mod/hooks/register.ts`.
+- **Keep the folder where it is.** If you move it, run `sh scripts/install-mod.sh remove`, then install the add-on again.
+
+## Update
+
+Get the new version into the same folder (`git pull`, or download the ZIP again and replace the folder), then run
+`sh scripts/install.sh`. The add-on is updated with the folder; restart Claude to use it.
+
+## Remove
+
+1. Run `sh scripts/install-mod.sh remove` if you added the Claude bars.
+2. Quit Agent Status and move it from Applications to the Trash.
+3. Delete this folder and `~/Library/Application Support/Agent Status`.
+
+## If something is wrong
+
+| | Try |
+|---|---|
+| No Claude bars | Restart Claude, send a message and wait for the reply. Check that you are on a paid plan, and that your organization allows plugins. |
+| "Claude Code was not found" | Open the Code tab in the Claude app once, then run `install-mod.sh` again. |
+| `swiftc` or developer tools are missing | Run `xcode-select --install`, wait for it to finish, then try again. |
+| "… can't be read right now" | That tool may have changed its files in an update. The other tools keep working. |
+| A click does nothing useful | Claude sessions in a terminal have no chat to open, and Antigravity can only be brought forward. |
+
+## Privacy
+
+Everything stays on your Mac. The app reads the tools' own local files, never goes online and never reads sign-in files or tokens.
+It checks whether a last message ends with a question mark, but never shows, keeps or logs message text.
+
+---
+
+The rest is for changing the app.
 
 ## Opening a chat
 
@@ -48,7 +111,7 @@ These links are not documented by the tools. A link only opens a chat and never 
 ## Rules
 
 - The app never writes to another tool's files, changes its settings or adds hooks to it. The optional `claude-mod` is the one
-  thing that runs inside another tool, and it writes only the file named above.
+  thing that runs inside another tool. It writes only `claude-limits.json`, and only `install-mod.sh` changes Claude's settings.
 - Never go online. Never read `auth.json`, `*.key` files or tokens.
 - Message text may be checked for a closing question mark. It is never shown, kept or logged.
 - One tool failing must not hide the others.
@@ -70,6 +133,16 @@ Finished sessions stay for an hour. Codex's automatic review sessions are hidden
 
 These are the tools' private formats, seen working on 29 December 2026 (Claude 2.1.358, Codex 0.180 alpha, Antigravity 2.42).
 An update can change them. Not yet seen live: Claude plan approvals and permission prompts, and Codex `require_escalated` or question prompts waiting for a person.
+
+## Building and checking
+
+```sh
+sh scripts/check.sh   # checks on made-up sessions
+sh scripts/build.sh   # builds "build/Agent Status.app" without installing it
+claude plugin test claude-mod   # checks the add-on; needs the `claude` command
+```
+
+Only the Command Line Tools are needed, not Xcode. That is why the code avoids `@State` and other SwiftUI macros.
 
 `scripts/icon.swift` drew `Resources/AppIcon.icns` (run it with an `.iconset` folder name, then `iconutil -c icns`).
 `Checks/dump.swift` prints what the window would show; `Checks/preview.swift` draws it with sample sessions;
