@@ -8,7 +8,7 @@ import AppKit
         func row(_ key: String, _ group: Group) -> Session {
             Session(tool: .claude, key: key, title: "Session " + key, project: "docs", group: group, detail: "", since: now, target: key == "c" ? nil : .claude("local_" + key))
         }
-        func forget() { for key in ["playsSounds", "keepFinishedHours", "finishedClearedAt"] { UserDefaults.standard.removeObject(forKey: key) } }
+        func forget() { for key in ["playsSounds", "keepFinishedHours", "finishedClearedAt", "onlineCleared", "showsUsage"] { UserDefaults.standard.removeObject(forKey: key) } }
         forget()
         var heard: [Alert] = []
         let monitor = Monitor(snapshot: Snapshot(updated: now), refreshes: false)
@@ -68,19 +68,29 @@ import AppKit
         expect("off stays silent and is remembered", heard == [.needsYou] && !Monitor(refreshes: false).playsSounds)
         delegate.menuNeedsUpdate(menu)
         expect("menu shows it off", menu.items.first { $0.title == "Play Sounds" }?.state == .off)
+        // Folded, the Plan limits line sits just above the two lines at the bottom, so a click there unfolds it.
+        monitor.showsUsage = false; settle()
+        expect("folded bars are remembered", !Monitor(refreshes: false).showsUsage)
+        click(NSPoint(x: 150, y: 78))
+        expect("a click on Plan limits shows the bars", monitor.showsUsage && Monitor(refreshes: false).showsUsage)
         func ended(_ key: String, _ ago: Double) -> Session {
             Session(tool: .claude, key: key, title: "Session " + key, project: "docs", group: .finished, detail: "done", since: now.addingTimeInterval(-ago))
         }
+        func online(_ key: String, _ ago: Double) -> Session {
+            Session(tool: .chatgpt, key: key, title: "Chat " + key, project: "online chat", group: .unknown, detail: "", since: now.addingTimeInterval(-ago), target: nil)
+        }
         func listed() -> String { monitor.snapshot.sessions.map(\.key).joined() }
-        let some = [row("n", .needsYou), ended("x", 100), ended("y", 10000), ended("z", 50000)]
+        let some = [row("n", .needsYou), ended("x", 100), ended("y", 10000), ended("z", 50000), online("o", 600.123456), online("p", -30)]
         monitor.set(Snapshot(sessions: some, updated: now)); settle(); heard = []
-        expect("starts with one hour", monitor.keepFinished == .hour && listed() == "nx")
+        expect("starts with one hour", monitor.keepFinished == .hour && listed() == "nxop")
         monitor.keepFinished = .day; settle()
-        expect("a longer choice shows more at once, and is remembered", listed() == "nxyz" && heard.isEmpty && Monitor(refreshes: false).keepFinished == .day)
-        monitor.clearFinished(); settle()
-        expect("clearing empties Finished only", listed() == "n" && heard.isEmpty)
+        expect("a longer choice shows more at once, and is remembered", listed() == "nxyzop" && heard.isEmpty && Monitor(refreshes: false).keepFinished == .day)
+        monitor.clear(); settle()
+        expect("clearing takes finished and online ones, also one whose clock runs ahead", listed() == "n" && heard.isEmpty)
         monitor.set(Snapshot(sessions: some + [ended("late", -1)], updated: now.addingTimeInterval(2))); settle()
         expect("cleared ones stay away, a new one shows", listed() == "nlate")
+        monitor.set(Snapshot(sessions: some.filter { $0.key != "o" } + [online("o", 599)], updated: now.addingTimeInterval(4))); settle()
+        expect("a cleared online chat comes back when it changes", listed() == "no")
         let again = Monitor(snapshot: Snapshot(sessions: some, updated: now), refreshes: false)
         expect("still cleared after a restart", again.snapshot.sessions.map(\.key) == ["n"])
         forget()

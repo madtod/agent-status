@@ -8,7 +8,7 @@ struct StatusView: View {
             content(monitor.snapshot)
             if monitor.snapshot.updated != nil {
                 Divider()
-                TimelineView(.periodic(from: .now, by: 30)) { time in UsageView(usage: monitor.snapshot.usage, now: time.date) }
+                TimelineView(.periodic(from: .now, by: 30)) { time in UsageView(usage: monitor.snapshot.usage, now: time.date, expanded: $monitor.showsUsage) }
             }
             Divider()
             // On its own clock, so a stuck refresh still shows up as old.
@@ -98,10 +98,10 @@ struct StatusView: View {
                 }
                 .labelsHidden().pickerStyle(.menu).controlSize(.small).fixedSize()
                 Spacer()
-                Button("Clear now") { monitor.clearFinished() }
+                Button("Clear now") { monitor.clear() }
                     .controlSize(.small)
-                    .disabled(s.rows(.finished).isEmpty)
-                    .help("Take all finished chats off this list. The chats stay in their own apps.")
+                    .disabled(s.rows(.finished).isEmpty && s.rows(.unknown).isEmpty)
+                    .help("Take all finished and online chats off this list. The chats stay in their own apps.")
             }
             HStack {
                 Text("Read-only")
@@ -126,16 +126,52 @@ struct StatusView: View {
 struct UsageView: View {
     let usage: [Usage]
     let now: Date
+    @Binding var expanded: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Plan limits").font(.subheadline).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-            ForEach(usage) { bar($0) }
-            Text(missing)
-                .font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            // The whole line can be clicked, not only the arrow.
+            Button { expanded.toggle() } label: {
+                HStack {
+                    Text("Plan limits")
+                    Spacer()
+                    if let warning {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color(warning.worst))
+                        Text(warning.text).foregroundStyle(.primary).monospacedDigit().lineLimit(1)
+                    }
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption).frame(width: 12)
+                }
+                .font(.subheadline).foregroundStyle(.secondary)
+                .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, expanded ? 6 : 10)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(expanded ? "Hide the plan limit bars" : "Show the plan limit bars")
+            .accessibilityLabel("Plan limits").accessibilityValue(expanded ? "Expanded" : ["Collapsed", warning?.text].compactMap { $0 }.joined(separator: ", ")).accessibilityAddTraits(.isHeader)
+            if expanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(usage) { bar($0) }
+                    Text(missing).font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16).padding(.bottom, 10)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    /// With the bars folded away, a limit that is nearly used up is still named.
+    private var warning: (text: String, worst: Usage)? {
+        let all = Usage.warnings(usage, at: now)
+        guard !expanded, let worst = all.first else { return nil }
+        return ("\(worst.name) \(Int(worst.percent.rounded()))%" + (all.count > 1 ? ", \(all.count - 1) more" : ""), worst)
+    }
+
+    private func color(_ u: Usage) -> Color {
+        switch u.level {
+        case .fine: return .blue
+        case .high: return .orange
+        case .nearlyOut: return .red
+        }
     }
 
     private var missing: String {
@@ -156,7 +192,7 @@ struct UsageView: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.secondary.opacity(0.2))
                     if !reset && u.percent > 0 {
-                        Capsule().fill(u.percent >= 95 ? Color.red : u.percent >= 80 ? .orange : .blue)
+                        Capsule().fill(color(u))
                             .frame(width: max(5, space.size.width * u.percent / 100))
                     }
                 }

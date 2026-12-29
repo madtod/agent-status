@@ -21,6 +21,14 @@ struct Usage: Equatable, Identifiable {
     /// The recorded number stops being true once the limit has reset.
     func hasReset(at now: Date) -> Bool { now >= resets }
 
+    enum Level { case fine, high, nearlyOut }
+    var level: Level { percent >= 95 ? .nearlyOut : percent >= 80 ? .high : .fine }
+
+    /// The limits to warn about, the fullest first.
+    static func warnings(_ usage: [Usage], at now: Date) -> [Usage] {
+        usage.filter { $0.level != .fine && !$0.hasReset(at: now) }.sorted { $0.percent > $1.percent }
+    }
+
     /// Reads the small file that the add-on in `claude-mod` writes from inside Claude.
     static func claude(home: URL) -> [Usage] {
         guard let saved = Files.json(home.appendingPathComponent("Library/Application Support/Agent Status/claude-limits.json")),

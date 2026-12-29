@@ -4,8 +4,42 @@ A small Mac window that lists your Claude, Codex, Antigravity and Cursor session
 with recent ChatGPT chats and how much of your Claude and Codex plan limits is used.
 It only watches: clicking a session opens its chat, and there is nothing to approve or answer in the app itself.
 
+<p align="center">
+  <img src="docs/light.png" width="49%" alt="The window in light mode: three sessions need you, three are working, one online chat, three finished, and four plan limit bars">
+  <img src="docs/dark.png" width="49%" alt="The same window in dark mode">
+</p>
+
 This is a personal project, shared as it is, with no promise of support or updates. It is not made or endorsed by Anthropic,
 OpenAI, Google or Cursor. It relies on file formats and links those tools do not document, so one of their updates can break it.
+
+## What you see
+
+The pictures on this page show the real window with made-up sessions.
+
+| Mark | Listed under | Meaning |
+|---|---|---|
+| Orange exclamation mark | Needs you | Waiting for your approval or answer, or ended by asking you a question |
+| Blue dot | Working | Running now, with what it is doing and for how long |
+| Cloud | Online chats | A ChatGPT chat that changed in the last hour; whether it is working is not known |
+| Green tick | Finished | Done |
+| Red cross | Finished | Stopped with an error |
+| Grey square | Finished | Stopped before it was done |
+
+A plan limit bar is blue, turns orange at 80% and red at 95%.
+
+**In the menu bar:** how many need you and how many are working, only working, or neither. Clicking it opens the list.
+
+<p align="center">
+  <img src="docs/menubar.png" width="360" alt="Three states of the menu bar item: 3 need you and 3 working, 2 working, and a plain list icon"><br><br>
+  <img src="docs/menu.png" width="500" alt="The menu bar list, with the sessions that need you, the ones working, and the Play Sounds setting">
+</p>
+
+**When a tool can't be read**, or the list is out of date, the bottom of the window says so. On the right, the window with nothing to list.
+
+<p align="center">
+  <img src="docs/broken.png" width="49%" alt="The window warning that Codex can't be read right now and that the list was last updated 41 seconds ago">
+  <img src="docs/empty.png" width="49%" alt="The window with no recent sessions">
+</p>
 
 ## What you need
 
@@ -46,8 +80,8 @@ To have it open by itself, add Agent Status in System Settings → General → L
 - **Closing the window** leaves both running. Quit from the menu bar or with ⌘Q.
 - **Sounds:** Glass when a session starts to need you, Pop when one finishes, none when you stop one yourself.
   Turn them off with the speaker in the window or **Play Sounds** in the menu bar.
-- **Finished** sessions stay for an hour. Choose 1, 6 or 24 hours at the bottom of the window. **Clear now** takes them all off the
-  list at once; the chats themselves stay in their own apps, and one you continue is listed again.
+- **Finished** sessions stay for an hour. Choose 1, 6 or 24 hours at the bottom of the window. **Clear now** takes them and
+  the online chats off the list at once; the chats themselves stay in their own apps, and one you continue is listed again.
 - **A session that ended with a question** counts as **Needs you** for up to a day.
 - **Online chats** are ChatGPT chats. They run on ChatGPT's servers, so there is no live status for them.
 
@@ -59,7 +93,12 @@ To have it open by itself, add Agent Status in System Settings → General → L
 | Claude | The add-on in `claude-mod`. Needs a paid Claude plan; there are no plan limits with API billing. |
 | Antigravity, Cursor | No bar: they save no figure. |
 
-Each bar shows when its figure was recorded.
+Each bar shows when its figure was recorded. Click **Plan limits** to hide the bars or show them again; the app remembers your choice.
+While they are hidden, that line still warns you about a limit that is 80% used or more:
+
+<p align="center">
+  <img src="docs/folded.png" width="49%" alt="The window with the plan limit bars hidden and a warning that the Codex 5-hour limit is 84% used">
+</p>
 
 Claude keeps no up-to-date figure where the app can read it, so the add-on (a Claude Code plugin, or "mod") does that. After a reply,
 Claude tells it the 5-hour and weekly percentages. It saves those, their reset times and the time of the reading to
@@ -191,5 +230,5 @@ claude plugin test claude-mod   # checks the add-on; needs the `claude` command
 Only the Command Line Tools are needed, not Xcode. That is why the code avoids `@State` and other SwiftUI macros.
 
 `scripts/icon.swift` drew `Resources/AppIcon.icns` (run it with an `.iconset` folder name, then `iconutil -c icns`).
-`Checks/dump.swift` prints what the window would show with finished chats kept for 24 hours; `Checks/preview.swift` draws it with sample sessions;
+`Checks/dump.swift` prints what the window would show with finished chats kept for 24 hours; `Checks/preview.swift` draws the pictures in `docs/` with sample sessions;
 `Checks/app.swift` tests the counts, closing and reopening in a real app that appears for a few seconds.

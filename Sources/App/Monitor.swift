@@ -17,20 +17,31 @@ final class Monitor: ObservableObject {
         didSet { UserDefaults.standard.set(playsSounds, forKey: "playsSounds") }
     }
 
+    /// Whether the plan limit bars are unfolded.
+    @Published var showsUsage = UserDefaults.standard.object(forKey: "showsUsage") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsUsage, forKey: "showsUsage") }
+    }
+
     @Published var keepFinished = KeepFinished(rawValue: UserDefaults.standard.integer(forKey: "keepFinishedHours")) ?? .hour {
         didSet { UserDefaults.standard.set(keepFinished.rawValue, forKey: "keepFinishedHours"); set(latest) }
     }
     private var clearedAt = UserDefaults.standard.object(forKey: "finishedClearedAt") as? Date
+    /// The online chats that were cleared, with the last change each had then.
+    private var clearedOnline = UserDefaults.standard.dictionary(forKey: "onlineCleared") as? [String: Date] ?? [:]
 
     /// Checks pass made-up sessions and turn refreshing off.
     init(snapshot: Snapshot = Snapshot(), refreshes: Bool = true) { self.refreshes = refreshes; set(snapshot) }
 
-    /// Takes finished sessions off the list. The chats themselves are not touched.
-    func clearFinished() {
+    /// Takes finished sessions and online chats off the list. The chats themselves are not touched.
+    func clear() {
         // Up to the last refresh, not up to now: one that finished since then has not been seen yet.
         guard let seen = latest.updated else { return }
         clearedAt = seen
         UserDefaults.standard.set(seen, forKey: "finishedClearedAt")
+        // Those too old to be listed again are forgotten.
+        clearedOnline = clearedOnline.filter { seen.timeIntervalSince($0.value) < Limits.onlineChat }
+        for chat in latest.rows(.unknown) { clearedOnline[chat.id] = chat.since }
+        UserDefaults.standard.set(clearedOnline, forKey: "onlineCleared")
         set(latest)
     }
 
@@ -41,7 +52,7 @@ final class Monitor: ObservableObject {
 
     func set(_ snapshot: Snapshot) {
         latest = snapshot
-        self.snapshot = snapshot.keeping(keepFinished, clearedAt: clearedAt)
+        self.snapshot = snapshot.keeping(keepFinished, clearedAt: clearedAt, clearedOnline: clearedOnline)
     }
 
     func start() {

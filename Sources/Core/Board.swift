@@ -14,12 +14,18 @@ struct Snapshot {
         return working == 0 ? first : "\(first), \(working) working"
     }
 
-    /// Leaves out finished sessions that are older than wanted, or that ended before the list was last cleared.
-    func keeping(_ keep: KeepFinished, clearedAt: Date?) -> Snapshot {
+    /// Leaves out finished sessions that are older than wanted or ended before the list was last cleared, and online
+    /// chats that have not changed since they were cleared. Those go by the change last seen, not by the time of
+    /// clearing: their times come from ChatGPT's servers and reach this Mac late.
+    func keeping(_ keep: KeepFinished, clearedAt: Date?, clearedOnline: [String: Date] = [:]) -> Snapshot {
         guard let updated else { return self }
         var result = self
         result.sessions.removeAll {
-            $0.group == .finished && (updated.timeIntervalSince($0.since) >= keep.seconds || $0.since <= clearedAt ?? .distantPast)
+            switch $0.group {
+            case .finished: return updated.timeIntervalSince($0.since) >= keep.seconds || $0.since <= clearedAt ?? .distantPast
+            case .unknown: return $0.since <= clearedOnline[$0.id] ?? .distantPast
+            case .needsYou, .working: return false
+            }
         }
         return result
     }

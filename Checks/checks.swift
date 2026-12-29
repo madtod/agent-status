@@ -117,7 +117,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
 
 @main struct Checks {
     static func main() {
-        text(); claude(); codex(); antigravity(); cursor(); chatgpt(); usage(); alerts(); targets(); together(); databases(); keeping()
+        text(); claude(); codex(); antigravity(); cursor(); chatgpt(); usage(); alerts(); targets(); together(); databases(); keeping(); warnings()
         print(failures == 0 ? "PASS: \(passed) checks" : "\(failures) of \(passed + failures) checks failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -511,12 +511,27 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         expect("kept for a day", keys(.day) == "abcdqwo", keys(.day))
         expect("clearing takes only finished ones", keys(.day, t) == "qwo", keys(.day, t))
         expect("one finished after clearing is shown", keys(.day, t.addingTimeInterval(-61)) == "aqwo")
+        func online(_ cleared: Double) -> String { s.keeping(.hour, clearedAt: nil, clearedOnline: [row("o", .unknown, 0).id: t.addingTimeInterval(-cleared)]).sessions.map(\.key).joined() }
+        expect("a cleared online chat is left out", online(3000) == "aqw", online(3000))
+        expect("one that changed after clearing is shown", online(3001) == "aqwo", online(3001))
         expect("names of the choices", KeepFinished.allCases.map(\.name) == ["1 hour", "6 hours", "24 hours"] && KeepFinished.hour.note == "Last hour" && KeepFinished.day.note == "Last 24 hours")
         check("one finished hours ago is still read", { $0.claude(status: "idle", changed: 80000); $0.say("assistant", [["type": "text", "text": "Done."]]) }) { s, _ in
             only(s, .finished, "done") && s.keeping(.sixHours, clearedAt: nil).sessions.isEmpty && s.keeping(.day, clearedAt: nil).sessions.count == 1 }
         var a = Alerts()
         let quiet = [KeepFinished.hour, .day, .hour, .day].map { a.next(s.keeping($0, clearedAt: nil)) } + [a.next(s.keeping(.day, clearedAt: t)), a.next(s.keeping(.day, clearedAt: nil))]
         expect("changing the choice makes no sound", quiet.allSatisfy { $0 == nil }, quiet)
+    }
+
+    static func warnings() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        func use(_ tool: Tool, _ percent: Double, resets: Double = 60) -> Usage {
+            Usage(tool: tool, minutes: 300, percent: percent, resets: t.addingTimeInterval(resets), read: t)
+        }
+        func named(_ all: [Usage]) -> [Double] { Usage.warnings(all, at: t).map(\.percent) }
+        expect("no warning below 80%", named([use(.claude, 79.4), use(.codex, 0)]).isEmpty)
+        expect("warns from 80%, fullest first", named([use(.claude, 80), use(.codex, 96)]) == [96, 80])
+        expect("no warning once a limit has reset", named([use(.claude, 99, resets: 0)]).isEmpty)
+        expect("orange from 80%, red from 95%", use(.claude, 94.9).level == .high && use(.claude, 95).level == .nearlyOut)
     }
 
     static func targets() {
