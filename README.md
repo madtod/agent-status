@@ -11,6 +11,9 @@ sh scripts/install.sh # builds, then puts it in Applications and opens it
 
 Only Apple's Command Line Tools are needed, not Xcode. That is why the code avoids `@State` and other SwiftUI macros.
 
+The number on the Dock icon is how many sessions need you. The menu bar shows that number and how many are working.
+Closing the window leaves both running; quit from the menu bar or with ⌘Q.
+
 ## Rules
 
 - Never write to another tool's files, change its settings or add hooks to it.
@@ -37,4 +40,5 @@ These are the tools' private formats, seen working on 29 December 2026 (Claude 2
 An update can change them. Not yet seen live: Claude plan approvals and permission prompts, and Codex `require_escalated` or question prompts waiting for a person.
 
 `scripts/icon.swift` drew `Resources/AppIcon.icns` (run it with an `.iconset` folder name, then `iconutil -c icns`).
-`Checks/dump.swift` prints what the window would show; `Checks/preview.swift` draws it with sample sessions.
+`Checks/dump.swift` prints what the window would show; `Checks/preview.swift` draws it with sample sessions;
+`Checks/app.swift` tests the counts, closing and reopening in a real app that appears for a few seconds.

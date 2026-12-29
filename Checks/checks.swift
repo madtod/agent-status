@@ -176,7 +176,8 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
     }
 
     static func together() {
-        check("nothing installed", { _ in }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
+        check("nothing installed", { _ in }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty && s.summary == "nothing needs you" }
+        check("counts", { $0.claude(status: "busy"); $0.anti(status: "RUNNING", step: 9) }) { s, _ in s.summary == "1 needs you, 1 working" }
         check("one broken tool keeps the others", { $0.claude(status: "busy"); $0.anti(status: "RUNNING", step: 9); $0.write(".codex/state_5.sqlite", "not a database, but long enough to look like a file") }) { s, _ in s.sessions.count == 2 && s.problems.keys.contains(.codex) }
     }
 }

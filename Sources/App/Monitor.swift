@@ -8,17 +8,22 @@ final class Monitor: ObservableObject {
     private let queue = DispatchQueue(label: "agent-status.read", qos: .utility)
     private var timer: DispatchSourceTimer?
 
-    init(snapshot: Snapshot = Snapshot()) { self.snapshot = snapshot }
+    private let refreshes: Bool
+
+    /// Checks pass made-up sessions and turn refreshing off.
+    init(snapshot: Snapshot = Snapshot(), refreshes: Bool = true) { self.snapshot = snapshot; self.refreshes = refreshes }
+
+    func set(_ snapshot: Snapshot) { self.snapshot = snapshot }
 
     func start() {
-        guard timer == nil else { return }
+        guard refreshes, timer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: 2, leeway: .milliseconds(300))
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             let next = self.board.read(Context(home: FileManager.default.homeDirectoryForCurrentUser,
                                                now: Date(), processes: runningProcesses()))
-            DispatchQueue.main.async { self.snapshot = next }
+            DispatchQueue.main.async { self.set(next) }
         }
         self.timer = timer
         timer.resume()

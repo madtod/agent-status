@@ -6,6 +6,13 @@ struct Snapshot {
     var problems: [Tool: String] = [:]
     var updated: Date?
 
+    /// "1 needs you, 2 working", or that nothing needs you.
+    var summary: String {
+        let needsYou = rows(.needsYou).count, working = rows(.working).count
+        let first = needsYou == 0 ? "nothing needs you" : needsYou == 1 ? "1 needs you" : "\(needsYou) need you"
+        return working == 0 ? first : "\(first), \(working) working"
+    }
+
     func rows(_ group: Group) -> [Session] {
         sessions.filter { $0.group == group }.sorted {
             if $0.since == $1.since { return $0.id < $1.id }
