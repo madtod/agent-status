@@ -9,10 +9,12 @@ final class CodexReader {
         var outcome = Outcome.done
         var asked = false
         var youApprove = false
+        /// When Codex put a question card up that has had no answer yet. Codex carries on working meanwhile.
+        var question: Date?
         /// Calls without a result yet, in order.
         var open: [(id: String, name: String, asksPermission: Bool, asksInput: Bool)] = []
     }
-    private struct Log { var offset: UInt64 = 0; var turn = Turn(); var usage: [Usage] = [] }
+    private struct Log { var offset: UInt64 = 0; var file: UInt64 = 0; var turn = Turn(); var usage: [Usage] = [] }
     /// The plan limits, from whichever log recorded them last.
     private(set) var usage: [Usage] = []
     private var logs: [String: Log] = [:]
@@ -48,8 +50,8 @@ final class CodexReader {
             }
             // Codex was closed in the middle of a turn.
             guard appOpen else { return ended(row, outcome: .stopped, asked: false, at: updated, now: context.now) }
-            if turn.open.contains(where: \.asksInput) {
-                row.group = .needsYou; row.detail = "waiting for your answer"; row.since = updated
+            if turn.open.contains(where: \.asksInput) || turn.question != nil {
+                row.group = .needsYou; row.detail = "waiting for your answer"; row.since = turn.question ?? updated
             } else if turn.youApprove && turn.open.contains(where: \.asksPermission) {
                 row.group = .needsYou; row.detail = "waiting for approval"; row.since = updated
             } else {
@@ -74,8 +76,12 @@ final class CodexReader {
     /// Reads only what was added to a log since the last look.
     func follow(_ url: URL) -> Turn {
         var log = logs[url.path] ?? Log()
-        guard let size = Files.stamp(url)?.size else { return log.turn }
-        if size < log.offset { log = Log() }
+        // A log that is gone says nothing any more; what was read from it must not stay on show.
+        guard let stamp = Files.stamp(url) else { logs[url.path] = nil; return Turn() }
+        let size = stamp.size
+        // Shorter, or another file under the same name: it was rewritten, so it is read afresh.
+        if size < log.offset || (log.file != 0 && log.file != stamp.id) { log = Log() }
+        log.file = stamp.id
         guard size > log.offset else { return log.turn }
         let data: Data
         if log.offset == 0 {
@@ -114,7 +120,7 @@ final class CodexReader {
         return found.isEmpty ? nil : found
     }
 
-    private static let markers = ["task_started", "task_complete", "turn_aborted", "turn_context", "_call"].map { Data($0.utf8) }
+    private static let markers = ["task_started", "task_complete", "turn_aborted", "turn_context", "_call", #""role":"user""#].map { Data($0.utf8) }
 
     static func apply(_ line: Data, to turn: inout Turn) {
         guard markers.contains(where: { line.range(of: $0) != nil }), let entry = Files.object(line),
@@ -132,9 +138,16 @@ final class CodexReader {
             turn.running = false; turn.finished = at; turn.open = []
             let failed = payload["error"] != nil && !(payload["error"] is NSNull)
             turn.outcome = failed ? .failed : .done
-            turn.asked = endsWithQuestion(payload["last_agent_message"] as? String ?? "")
+            // A question card still open when the turn ends is a question all the same.
+            turn.asked = turn.question != nil || endsWithQuestion(payload["last_agent_message"] as? String ?? "")
         case "turn_aborted":
             turn.running = false; turn.finished = at; turn.open = []; turn.outcome = .stopped; turn.asked = false
+        case "message":
+            // What the person types while a turn runs, an answer to a question card included, is filed as a user
+            // message. So is context that Codex adds by itself, which answers nothing.
+            guard payload["role"] as? String == "user" else { return }
+            let kinds = (payload["internal_chat_message_metadata_passthrough"] as? [String: Any])?["content_item_kinds"] as? [String]
+            if kinds?.contains(where: { $0.hasPrefix("user.") }) ?? true { turn.question = nil }
         default:
             guard let id = payload["call_id"] as? String else { return }
             if kind.hasSuffix("call_output") {
@@ -145,6 +158,8 @@ final class CodexReader {
                 let asks = input.contains("permissions__request_permissions") || input.contains("require_escalated")
                     || name.contains("request_permissions")
                 let inner = name == "exec" && input.contains("apply_patch") ? "apply_patch" : name
+                // This one returns at once and leaves its card open, so no open call shows that it is waiting.
+                if name == "request_user_input_async" { turn.question = at ?? Date() }
                 turn.open.append((id, inner, asks, name == "request_user_input"))
             }
         }

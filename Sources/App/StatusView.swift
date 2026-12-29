@@ -85,7 +85,7 @@ struct StatusView: View {
     }
 
     private func footer(_ s: Snapshot, now: Date) -> some View {
-        let age = s.updated.map { max(0, Int(now.timeIntervalSince($0))) }
+        let age = s.updated.map { elapsed(since: $0, now: now) }
         return VStack(alignment: .leading, spacing: 4) {
             ForEach(Tool.allCases.filter { s.problems[$0] != nil }, id: \.self) { tool in
                 Label("\(tool.rawValue) can’t be read right now", systemImage: "exclamationmark.triangle")
@@ -211,7 +211,7 @@ struct SessionRow: View {
     }
 
     private func time(at now: Date) -> String {
-        let seconds = max(0, Int(now.timeIntervalSince(row.since)))
+        let seconds = elapsed(since: row.since, now: now)
         switch row.group {
         case .finished, .unknown: return seconds < 60 ? "just now" : "\(seconds / 60) min ago"
         case .needsYou: return seconds < 60 ? "\(seconds) s" : seconds < 3600 ? "\(seconds / 60) min" : "\(seconds / 3600) h"

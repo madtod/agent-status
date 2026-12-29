@@ -4,18 +4,19 @@ import Foundation
 /// a record per session (title, archived), and the transcript says how the last turn ended.
 final class ClaudeReader {
     struct Ending { var activity: String?; var outcome = Outcome.done; var asked = false }
-    private var endings: [String: (size: UInt64, ending: Ending)] = [:]
+    private var endings: [String: (size: UInt64, modified: Date, ending: Ending)] = [:]
     private var transcripts: [String: URL] = [:]
     private var records: [String: (modified: Date, record: [String: Any])] = [:]
 
     func read(_ context: Context) throws -> [Session] {
         let records = desktopRecords(context)
         var rows: [Session] = [], open = Set<String>()
-        for file in Files.list(context.path(".claude/sessions")) where file.pathExtension == "json" {
-            guard let live = Files.json(file), let id = live["sessionId"] as? String,
-                  let pid = (live["pid"] as? NSNumber)?.int32Value,
-                  context.processes[pid]?.lowercased().contains("claude") == true else { continue }
-            open.insert(id)
+        // A session picked up again by a second program has two files for a while; the one that changed last is shown.
+        let files = Files.list(context.path(".claude/sessions")).filter { $0.pathExtension == "json" }.compactMap(Files.json)
+        func changed(_ live: [String: Any]) -> Double { (live["statusUpdatedAt"] as? NSNumber)?.doubleValue ?? 0 }
+        for live in files.sorted(by: { changed($0) > changed($1) }) {
+            guard let id = live["sessionId"] as? String, let pid = (live["pid"] as? NSNumber)?.int32Value,
+                  Self.isRunning(live, pid, context), open.insert(id).inserted else { continue }
             let record = records[id]
             if record?["isArchived"] as? Bool == true { continue }
             // A session nobody has typed into yet has nothing to show.
@@ -59,6 +60,32 @@ final class ClaudeReader {
         return rows
     }
 
+    /// A session file outlives a crash, and macOS hands its process id to another program later.
+    /// The start time Claude recorded settles whose id it is; without one, the program must at least be Claude.
+    static func isRunning(_ live: [String: Any], _ pid: Int32, _ context: Context) -> Bool {
+        guard let path = context.processes[pid] else { return false }
+        guard let recorded = start(live["procStart"] as? String), let actual = context.started(pid) else {
+            return path.lowercased().contains("claude")
+        }
+        // Claude writes the time without its zone, so a gap of whole quarter hours is the zone, not another program.
+        let gap = abs(actual.timeIntervalSince(recorded)), odd = gap.truncatingRemainder(dividingBy: 900)
+        return gap < 15 * 3600 && min(odd, 900 - odd) <= 2
+    }
+
+    private static let startParser: DateFormatter = {
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone(identifier: "UTC")
+        parser.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        return parser
+    }()
+
+    /// Reads a start time written like `Tue Dec 29 13:36:01 2026`.
+    static func start(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        return startParser.date(from: text.split(separator: " ").joined(separator: " "))
+    }
+
     private func desktopRecords(_ context: Context) -> [String: [String: Any]] {
         var result: [String: [String: Any]] = [:]
         let base = context.path("Library/Application Support/Claude/claude-code-sessions")
@@ -92,13 +119,13 @@ final class ClaudeReader {
 
     private func ending(_ id: String, _ context: Context) -> Ending {
         guard let file = transcript(id, context), let stamp = Files.stamp(file) else { return Ending() }
-        if let known = endings[id], known.size == stamp.size { return known.ending }
+        if let known = endings[id], known.size == stamp.size, known.modified == stamp.modified { return known.ending }
         var found: Ending?
         for bytes: UInt64 in [1 << 19, 1 << 23] where found == nil {
             found = Self.ending(of: Files.tail(file, bytes: bytes))
         }
         let result = found ?? Ending()
-        endings[id] = (stamp.size, result)
+        endings[id] = (stamp.size, stamp.modified, result)
         return result
     }
 

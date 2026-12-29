@@ -10,8 +10,16 @@ if [ -e "$target" ]; then
 fi
 pkill -x AgentStatus || true
 for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x AgentStatus >/dev/null || break; sleep 0.3; done
-[ ! -e "$target" ] || rm -r "$target"
+# The app in use is set aside, not deleted, until the new one is in place.
+old="build/Agent Status (previous).app"
+rm -rf "$old"
+[ ! -e "$target" ] || mv "$target" "$old"
 # Moved, not copied, so Spotlight finds only one.
-mv "build/Agent Status.app" "$target"
+if ! mv "build/Agent Status.app" "$target"; then
+  [ ! -e "$old" ] || { mv "$old" "$target"; open "$target"; }
+  echo "The new app could not be put in Applications; the one you had is still there."
+  exit 1
+fi
+rm -rf "$old"
 open "$target"
 echo "Installed $target"

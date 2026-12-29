@@ -11,14 +11,16 @@ export const register: Register = on => {
       .filter(limit => KINDS.includes(limit.kind))
       .map(({ kind, percentUsed, resetsAt }) => ({ kind, percentUsed, resetsAt }))
     if (limits.length === 0) return result
+    let draft: string | undefined
     try {
       const folder = `${await $.env.get('HOME')}/Library/Application Support/Agent Status`
-      const draft = `${folder}/.claude-limits-${crypto.randomUUID()}`
+      draft = `${folder}/.claude-limits-${crypto.randomUUID()}`
       await $.fs.write(draft, JSON.stringify({ updatedAt: new Date().toISOString(), limits }))
       // Moved into place in one step, so a reader never finds half a file.
       await $.fs.rename(draft, `${folder}/claude-limits.json`)
     } catch {
-      // A missed reading must never get in the way of the session.
+      // A missed reading must never get in the way of the session, or leave its draft behind.
+      if (draft) await $.fs.remove(draft).catch(() => {})
     }
     return result
   })

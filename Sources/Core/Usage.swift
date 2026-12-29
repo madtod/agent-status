@@ -41,8 +41,8 @@ struct Usage: Equatable, Identifiable {
             guard let window = limits[key] as? [String: Any],
                   let percent = (window["used_percent"] as? NSNumber)?.doubleValue,
                   let minutes = (window["window_minutes"] as? NSNumber)?.intValue, minutes > 0,
-                  let resets = (window["resets_at"] as? NSNumber)?.doubleValue else { return nil }
-            return Usage(tool: .codex, minutes: minutes, percent: min(100, max(0, percent)), resets: Date(timeIntervalSince1970: resets), read: read)
+                  let resets = date(milliseconds: window["resets_at"]) else { return nil }
+            return Usage(tool: .codex, minutes: minutes, percent: min(100, max(0, percent)), resets: resets, read: read)
         }.sorted { $0.minutes < $1.minutes }
     }
 }

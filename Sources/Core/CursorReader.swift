@@ -7,11 +7,13 @@ final class CursorReader {
     private static let service = ".grok/agent-host-daemon"
 
     private struct Chat { let title: String?, folder: String?, updated: Date, archived: Bool }
-    private struct Ending { var asked = false, closed = false }
+    private struct Ending { var asked = false, closed = false; var saved: Date? }
     private var chats: [String: (modified: Date, chat: Chat)] = [:]
     private var endings: [String: (stamp: String, ending: Ending)] = [:]
     /// When each running turn was first recorded, by turn id.
     private var started: [String: Date] = [:]
+    /// Since when the list of running turns has been absent while chats were running.
+    private var missingSince: Date?
 
     func read(_ context: Context) throws -> [Session] {
         let folder = context.path(Self.service + "/sessions")
@@ -21,6 +23,13 @@ final class CursorReader {
         if Files.exists(file) {
             guard let all = Files.json(file) else { throw ReadError(message: "interrupted-turns.json could not be read") }
             turns = all.compactMapValues { $0 as? [String: Any] }
+            missingSince = nil
+        } else if !started.isEmpty {
+            // Chats were running a moment ago. A list that has just gone is more likely being replaced than
+            // emptied, so it gets a few seconds before those chats count as ended.
+            let since = missingSince ?? context.now
+            missingSince = since
+            if context.now.timeIntervalSince(since) < 5 { throw ReadError(message: "interrupted-turns.json is missing") }
         }
         let running = turns.filter { isRunning($0.value, context) }
         var seen: [String: Date] = [:]
@@ -49,7 +58,10 @@ final class CursorReader {
             guard !chat.archived, context.now.timeIntervalSince(chat.updated) < Limits.question else { continue }
             let ending = ending(session)
             let stopped = turns[id]?["turnStoppedAtMs"] != nil || turns[id]?["turnId"] != nil || !ending.closed
-            if let r = ended(row, outcome: stopped ? .stopped : .done, asked: ending.asked, at: chat.updated, now: context.now) { rows.append(r) }
+            // The chat's own time also moves when a prompt is sent, before its turn is listed as running.
+            // A turn ended no later than the chat's messages were last saved.
+            let end = min(chat.updated, ending.saved ?? chat.updated)
+            if let r = ended(row, outcome: stopped ? .stopped : .done, asked: ending.asked, at: end, now: context.now) { rows.append(r) }
         }
         started = seen
         return rows
@@ -79,21 +91,21 @@ final class CursorReader {
     /// A turn that ran to its end closes with a message. One that was cut off does not.
     private func ending(_ session: URL) -> Ending {
         let file = session.appendingPathComponent("session.sqlite")
-        let stamp = [file.path, file.path + "-wal"].map { path in
-            Files.stamp(URL(fileURLWithPath: path)).map { "\($0.size) \($0.modified.timeIntervalSince1970)" } ?? "-"
-        }.joined(separator: " ")
+        let stamps = [file.path, file.path + "-wal"].map { Files.stamp(URL(fileURLWithPath: $0)) }
+        let stamp = stamps.map { $0.map { "\($0.size) \($0.modified.timeIntervalSince1970)" } ?? "-" }.joined(separator: " ")
+        let saved = stamps.compactMap { $0?.modified }.max()
         if let known = endings[session.path], known.stamp == stamp { return known.ending }
-        // An unreadable chat counts as done rather than as cut off.
+        // A chat that cannot be read right now keeps the ending it last had; one never read counts as done rather than as cut off.
         guard let rows = try? Database.query(file, """
             select cast(value as text) as message from cursorDiskKV
             where key like 'agentKv:blob:%' and substr(cast(value as text), 1, 8) = '{"role":' order by rowid desc limit 1
-            """) else { return Ending(closed: true) }
-        var ending = Ending()
+            """) else { return endings[session.path]?.ending ?? Ending(closed: true, saved: saved) }
+        var ending = Ending(saved: saved)
         if let text = rows.first?["message"] as? String, let message = Files.object(Data(text.utf8)), message["role"] as? String == "assistant" {
             let parts = message["content"] as? [[String: Any]] ?? []
             if !parts.contains(where: { $0["type"] as? String == "tool-call" }),
                let last = parts.last(where: { $0["type"] as? String == "text" })?["text"] as? String ?? message["content"] as? String {
-                ending = Ending(asked: endsWithQuestion(last), closed: true)
+                ending = Ending(asked: endsWithQuestion(last), closed: true, saved: saved)
             }
         }
         endings[session.path] = (stamp, ending)

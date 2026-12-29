@@ -31,7 +31,7 @@ final class Monitor: ObservableObject {
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             let next = self.board.read(Context(home: FileManager.default.homeDirectoryForCurrentUser,
-                                               now: Date(), processes: runningProcesses()))
+                                               now: Date(), processes: runningProcesses(), started: processStart))
             DispatchQueue.main.async { self.set(next) }
         }
         self.timer = timer

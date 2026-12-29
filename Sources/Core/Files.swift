@@ -18,11 +18,12 @@ enum Files {
 
     static func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
-    static func stamp(_ url: URL) -> (size: UInt64, modified: Date)? {
+    /// `id` changes when a file is replaced by another of the same name.
+    static func stamp(_ url: URL) -> (size: UInt64, modified: Date, id: UInt64)? {
         var info = stat()
         guard stat(url.path, &info) == 0 else { return nil }
         let modified = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9
-        return (UInt64(info.st_size), Date(timeIntervalSince1970: modified))
+        return (UInt64(info.st_size), Date(timeIntervalSince1970: modified), UInt64(info.st_ino))
     }
 
     /// The last complete lines of a log, at most `bytes` long.
@@ -56,11 +57,20 @@ enum Database {
 
     static func query(_ url: URL, _ sql: String, _ values: [String] = []) throws -> [Row] {
         guard Files.exists(url) else { throw ReadError(message: "\(url.lastPathComponent) is missing") }
-        do { return try run(url, "mode=ro", sql, values) } catch {
-            // With the owning app closed, its database only opens as an unchanging file.
-            return try run(url, "immutable=1", sql, values)
+        do {
+            do { return try run(url, "mode=ro", sql, values) } catch let failure as Failure {
+                // In use this instant: the next refresh reads it. Reading it as an unchanging file here would
+                // quietly give what it held before its latest changes.
+                guard ![SQLITE_BUSY, SQLITE_LOCKED, SQLITE_PROTOCOL].contains(failure.code) else { throw failure }
+                // With the owning app closed, its database only opens as an unchanging file.
+                return try run(url, "immutable=1", sql, values)
+            }
+        } catch let failure as Failure {
+            throw ReadError(message: failure.message)
         }
     }
+
+    private struct Failure: Error { let code: Int32; let message: String }
 
     private static func run(_ url: URL, _ mode: String, _ sql: String, _ values: [String]) throws -> [Row] {
         var db: OpaquePointer?
@@ -93,8 +103,8 @@ enum Database {
         }
     }
 
-    private static func failure(_ url: URL, _ db: OpaquePointer?) -> ReadError {
-        ReadError(message: "\(url.lastPathComponent): \(String(cString: sqlite3_errmsg(db)))")
+    private static func failure(_ url: URL, _ db: OpaquePointer?) -> Failure {
+        Failure(code: sqlite3_errcode(db), message: "\(url.lastPathComponent): \(String(cString: sqlite3_errmsg(db)))")
     }
 }
 
@@ -108,4 +118,12 @@ func runningProcesses() -> [Int32: String] {
         if proc_pidpath(id, &buffer, 4096) > 0 { result[id] = String(cString: buffer) }
     }
     return result
+}
+
+/// When a running program started. A process id is handed out again after its program ends; the start time is not.
+func processStart(_ id: Int32) -> Date? {
+    var info = proc_bsdinfo()
+    let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+    guard proc_pidinfo(id, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+    return Date(timeIntervalSince1970: Double(info.pbi_start_tvsec))
 }

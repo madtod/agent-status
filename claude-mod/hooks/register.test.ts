@@ -41,3 +41,27 @@ test('a failed write leaves the session alone', async ($, on) => {
   const result = await $.session.measure({ context, rateLimits: limits, changed: ['context'] })
   expect(result.changed).toEqual(['context'])
 })
+
+test('a failed move takes its draft away', async ($, on) => {
+  mock.env(on, { HOME: '/Users/x' })
+  const written: string[] = []
+  const removed: string[] = []
+  on('fs.write', (_, e: any) => { written.push(e.path); return { value: undefined } as never })
+  on('fs.rename', () => { throw new Error('busy') })
+  on('fs.remove', (_, e: any) => { removed.push(e.path); return { value: undefined } as never })
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  const result = await $.session.measure({ context, rateLimits: limits, changed: ['rateLimits'] })
+  expect(result.changed).toEqual(['rateLimits'])
+  expect(written.length).toBe(1)
+  expect(removed).toEqual(written)
+})
+
+test('a draft that cannot be removed leaves the session alone', async ($, on) => {
+  mock.env(on, { HOME: '/Users/x' })
+  on('fs.write', () => ({ value: undefined }) as never)
+  on('fs.rename', () => { throw new Error('busy') })
+  on('fs.remove', () => { throw new Error('gone') })
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  const result = await $.session.measure({ context, rateLimits: limits, changed: ['context'] })
+  expect(result.changed).toEqual(['context'])
+})

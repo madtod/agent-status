@@ -8,20 +8,27 @@ final class AntigravityReader {
     private static let folders = [(".gemini/antigravity", "com.google.antigravity"), (".gemini/antigravity-ide", "com.google.antigravity-ide")]
 
     private typealias Last = (activity: String?, asked: Bool, failed: Bool)
-    private var steps: [String: (size: UInt64, last: Last)] = [:]
+    private var steps: [String: (size: UInt64, modified: Date, last: Last)] = [:]
+    /// Whether each running conversation was waiting when its steps could last be read.
+    private var waiting: [String: Bool] = [:]
 
     func read(_ context: Context) throws -> [Session] {
         let appOpen = context.processes.values.contains { $0.contains("/Antigravity") }
-        var rows: [Session] = []
+        var rows: [Session] = [], problem: String?
+        func note(_ error: Error) { problem = problem ?? (error as? ReadError)?.message ?? error.localizedDescription }
         for (path, app) in Self.folders {
             let folder = context.path(path)
             let list = folder.appendingPathComponent("conversation_summaries.db")
             guard Files.exists(list) else { continue }
-            let all = try Database.query(list, """
-                select conversation_id, title, workspace_uris, status, last_modified_time, last_user_input_time,
-                       parent_conversation_id, nesting_depth, killed
-                from conversation_summaries order by last_modified_time desc limit 80
-                """)
+            let all: [Database.Row]
+            // The app and its editor are read apart, so one unreadable list does not hide the other's conversations.
+            do {
+                all = try Database.query(list, """
+                    select conversation_id, title, workspace_uris, status, last_modified_time, last_user_input_time,
+                           parent_conversation_id, nesting_depth, killed
+                    from conversation_summaries order by last_modified_time desc limit 80
+                    """)
+            } catch { note(error); continue }
             func text(_ row: Database.Row, _ key: String) -> String { row[key] as? String ?? "" }
             func running(_ row: Database.Row) -> Bool {
                 let status = text(row, "status")
@@ -42,7 +49,10 @@ final class AntigravityReader {
                     if let r = ended(row, outcome: outcome, asked: last.asked, at: changed, now: context.now) { rows.append(r) }
                     continue
                 }
-                if try isWaiting(folder, id) {
+                // One unreadable conversation must not hide the others: it keeps the state it last had.
+                let key = folder.path + "/" + id
+                do { waiting[key] = try isWaiting(folder, id) } catch { note(error) }
+                if waiting[key] == true {
                     row.group = .needsYou; row.detail = "waiting for approval"; row.since = changed
                 } else {
                     row.detail = last.activity ?? "thinking"
@@ -51,6 +61,7 @@ final class AntigravityReader {
                 rows.append(row)
             }
         }
+        if let problem { throw ReadError(message: problem, rows: rows.isEmpty ? nil : rows) }
         return rows
     }
 
@@ -68,10 +79,10 @@ final class AntigravityReader {
 
     private func lastStep(_ folder: URL, _ id: String) -> Last {
         let log = folder.appendingPathComponent("brain/\(id)/.system_generated/logs/transcript.jsonl")
-        guard let size = Files.stamp(log)?.size else { return (nil, false, false) }
-        if let known = steps[log.path], known.size == size { return known.last }
+        guard let stamp = Files.stamp(log) else { return (nil, false, false) }
+        if let known = steps[log.path], known.size == stamp.size, known.modified == stamp.modified { return known.last }
         let last = Self.lastStep(in: log)
-        steps[log.path] = (size, last)
+        steps[log.path] = (stamp.size, stamp.modified, last)
         return last
     }
 

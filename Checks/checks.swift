@@ -9,11 +9,13 @@ func expect(_ name: String, _ ok: Bool, _ got: Any = "") {
 
 final class Home {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("agent-status-checks-" + UUID().uuidString)
-    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
     var processes: [Int32: String] = [
         10: "/x/claude.app/Contents/MacOS/claude", 20: "/Applications/ChatGPT.app/Contents/Resources/codex",
         30: "/Applications/Antigravity.app/Contents/MacOS/Antigravity", 40: "/u/.grok/agent-host-daemon/grok-agents",
     ]
+    /// When each made-up program started; empty means macOS gave no answer.
+    var starts: [Int32: Date] = [:]
     let board = Board()
     deinit { try? FileManager.default.removeItem(at: url) }
 
@@ -22,8 +24,14 @@ final class Home {
     func write(_ path: String, _ text: String, append: Bool = false) {
         let file = url.appendingPathComponent(path)
         try! FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let old = append ? (try? String(contentsOf: file, encoding: .utf8)) ?? "" : ""
-        try! (old + text).write(to: file, atomically: true, encoding: .utf8)
+        // An append adds to the same file, as the tools do with their logs; anything else replaces it.
+        if append, let handle = try? FileHandle(forWritingTo: file) {
+            defer { try? handle.close() }
+            _ = try! handle.seekToEnd()
+            try! handle.write(contentsOf: Data(text.utf8))
+        } else {
+            try! text.write(to: file, atomically: true, encoding: .utf8)
+        }
     }
     func line(_ o: [String: Any]) -> String { String(data: try! JSONSerialization.data(withJSONObject: o, options: .withoutEscapingSlashes), encoding: .utf8)! + "\n" }
     func sql(_ path: String, _ statements: String) {
@@ -34,13 +42,14 @@ final class Home {
         if sqlite3_exec(db, statements, nil, nil, nil) != SQLITE_OK { print("fixture:", String(cString: sqlite3_errmsg(db))); failures += 1 }
         sqlite3_close(db)
     }
-    func read() -> Snapshot { board.read(Context(home: url, now: now, processes: processes)) }
+    func read() -> Snapshot { board.read(Context(home: url, now: now, processes: processes, started: { [starts] in starts[$0] })) }
 
     // Claude
-    func claude(_ id: String = "c1", status: String, waitingFor: String? = nil, changed: Double = 60, pid: Int = 10, prompted: Bool = true) {
+    func claude(_ id: String = "c1", status: String, waitingFor: String? = nil, changed: Double = 60, pid: Int = 10, prompted: Bool = true, procStart: String? = nil) {
         var o: [String: Any] = ["pid": pid, "sessionId": id, "cwd": "/u/Projects/recipe-app/repo", "name": "Fix totals", "status": status, "statusUpdatedAt": ms(changed)]
         if prompted { o["promptedAt"] = ms(300) }
         if let waitingFor { o["waitingFor"] = waitingFor }
+        if let procStart { o["procStart"] = procStart }
         write(".claude/sessions/\(pid)-\(id).json", line(o))
     }
     func say(_ kind: String, _ content: Any, extra: [String: Any] = [:], id: String = "c1") {
@@ -84,13 +93,19 @@ final class Home {
     }
     func cursorTurns() { write("Library/Application Support/Cursor/molten/interrupted-turns.json", line(turns)) }
     func beat(active: Int, ago: Double = 1) { write(".grok/agent-host-daemon/lifecycle/heartbeat.json", line(["activeTurns": active, "wallMs": ms(ago)])) }
-    func cursorSay(_ role: String, _ parts: [[String: Any]], id: String = "k1") {
+    func cursorSay(_ role: String, _ parts: [[String: Any]], id: String = "k1", saved: Double = 60) {
         let text = "{\"role\":\"\(role)\",\"content\":" + String(data: try! JSONSerialization.data(withJSONObject: parts), encoding: .utf8)! + "}"
         sql(".grok/agent-host-daemon/sessions/\(id)/session.sqlite", """
             create table if not exists cursorDiskKV(key text unique, value blob);
             insert into cursorDiskKV values('agentKv:blob:' || hex(randomblob(8)), cast('\(text.replacingOccurrences(of: "'", with: "''"))' as blob));
             """)
+        touch(".grok/agent-host-daemon/sessions/\(id)/session.sqlite", saved)
     }
+    /// Sets when a file was last changed, as the made-up `now` is not the real time.
+    func touch(_ path: String, _ ago: Double) {
+        try! FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-ago)], ofItemAtPath: url.appendingPathComponent(path).path)
+    }
+    func remove(_ path: String) { try? FileManager.default.removeItem(at: url.appendingPathComponent(path)) }
 }
 
 func check(_ name: String, _ build: (Home) -> Void, _ test: (Snapshot, Home) -> Bool) {
@@ -102,7 +117,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
 
 @main struct Checks {
     static func main() {
-        text(); claude(); codex(); antigravity(); cursor(); chatgpt(); usage(); alerts(); targets(); together()
+        text(); claude(); codex(); antigravity(); cursor(); chatgpt(); usage(); alerts(); targets(); together(); databases()
         print(failures == 0 ? "PASS: \(passed) checks" : "\(failures) of \(passed + failures) checks failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -113,6 +128,10 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         expect("project", projectName("/u/Projects/recipe-app/repo") == "recipe-app" && projectName("/u/recipe-app/worktrees/a") == "recipe-app" && projectName("/u/app/.claude/worktrees/a") == "app" && projectName(nil) == "no folder" && projectName("/u/Documents/Codex/2026-12-28/run-this") == "no project")
         expect("title", shortTitle("  First line\nsecond") == "First line" && shortTitle("") == "Untitled session" && shortTitle(String(repeating: "a", count: 200)).count == 90)
         expect("activity", activity("Bash") == "running a command" && activity("exec_command") == "running a command" && activity("Edit") == "editing files" && activity("Read") == "reading files" && activity(nil) == "thinking")
+        expect("nonsense time is left out", date(milliseconds: NSNumber(value: 1e300)) == nil && date(milliseconds: NSNumber(value: 1e15)) == nil
+            && date(milliseconds: NSNumber(value: 1_800_000_000_000)) == Date(timeIntervalSince1970: 1_800_000_000) && date(milliseconds: NSNumber(value: 1_800_000_000)) == Date(timeIntervalSince1970: 1_800_000_000))
+        expect("elapsed time always fits", elapsed(since: Date(timeIntervalSince1970: 1e297), now: Date()) == 0 && elapsed(since: Date(timeIntervalSince1970: -1e297), now: Date()) == 4_000_000_000
+            && elapsed(since: Date(timeIntervalSince1970: 100), now: Date(timeIntervalSince1970: 160.9)) == 60)
         expect("nine-digit time", date(iso: "2026-12-28 22:38:50.801398123+00:00") == date(iso: "2026-12-28T22:38:50Z") && date(iso: "junk") == nil)
     }
 
@@ -133,6 +152,32 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("claude error", { $0.claude(status: "idle"); $0.say("assistant", [["type": "text", "text": "API Error"]], extra: ["isApiErrorMessage": true]) }) { s, _ in only(s, .finished, "stopped with an error") }
         check("claude crashed session file", { $0.claude(status: "busy", pid: 99) }) { s, _ in s.sessions.isEmpty }
         check("claude never used", { $0.claude(status: "idle", prompted: false) }) { s, _ in s.sessions.isEmpty }
+        check("claude nonsense time", { h in
+            h.write(".claude/sessions/10-c1.json", h.line(["pid": 10, "sessionId": "c1", "status": "busy", "promptedAt": 1e300, "statusUpdatedAt": 1e300]))
+        }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
+        // A crashed session's file stays, and its process id goes to another program later.
+        let recorded = "Tue Dec 29 13:36:01 2026", began = ClaudeReader.start(recorded) ?? .distantPast
+        expect("start time is read", began == date(iso: "2026-12-29T13:36:01Z") && ClaudeReader.start("Tue Dec  1 13:36:01 2026") == date(iso: "2026-12-01T13:36:01Z") && ClaudeReader.start("junk") == nil)
+        check("claude same program", { $0.claude(status: "busy", procStart: recorded); $0.starts[10] = began.addingTimeInterval(1) }) { s, _ in s.sessions.count == 1 }
+        check("claude start time in another time zone", { $0.claude(status: "busy", procStart: recorded); $0.starts[10] = began.addingTimeInterval(7200) }) { s, _ in s.sessions.count == 1 }
+        check("claude process id reused", { $0.claude(status: "busy", procStart: recorded); $0.starts[10] = began.addingTimeInterval(4000) }) { s, _ in s.sessions.isEmpty }
+        check("claude run by node", { $0.processes[50] = "/opt/homebrew/bin/node"; $0.claude(status: "busy", pid: 50, procStart: recorded); $0.starts[50] = began }) { s, _ in s.sessions.count == 1 }
+        check("other program without a start time", { $0.processes[50] = "/opt/homebrew/bin/node"; $0.claude(status: "busy", pid: 50) }) { s, _ in s.sessions.isEmpty }
+        check("claude log rewritten at the same size", { h in
+            h.claude(status: "idle"); h.say("assistant", [["type": "text", "text": "Shall I go on?"]]); _ = h.read()
+            let size = (try! Data(contentsOf: h.url.appendingPathComponent(".claude/projects/p/c1.jsonl"))).count
+            var other = h.line(["type": "assistant", "message": ["content": [["type": "text", "text": "All done."]]]])
+            while other.utf8.count < size { other = " " + other }
+            h.write(".claude/projects/p/c1.jsonl", other); h.touch(".claude/projects/p/c1.jsonl", 5)
+        }) { s, _ in only(s, .finished, "done") }
+        check("claude session in two files: the newer one counts", { h in
+            h.processes[11] = "/x/claude.app/Contents/MacOS/claude"
+            h.claude(status: "busy", changed: 5, pid: 10); h.claude(status: "idle", changed: 300, pid: 11); h.say("user", "hi")
+        }) { s, _ in only(s, .working, "thinking") }
+        check("claude session in two files: the older one is dropped", { h in
+            h.processes[11] = "/x/claude.app/Contents/MacOS/claude"
+            h.claude(status: "busy", changed: 300, pid: 10); h.claude(status: "idle", changed: 5, pid: 11); h.say("assistant", [["type": "text", "text": "Done."]])
+        }) { s, _ in only(s, .finished, "done") }
         check("claude closed by the app", { h in
             h.write("Library/Application Support/Claude/claude-code-sessions/a/b/local_1.json", h.line(["cliSessionId": "c9", "title": "Notes", "cwd": "/u/docs", "lastActivityAt": h.ms(600), "completedTurns": 2]))
             h.write("Library/Application Support/Claude/claude-code-sessions/a/b/local_2.json", h.line(["cliSessionId": "c8", "title": "Old", "cwd": "/u/docs", "lastActivityAt": h.ms(600), "completedTurns": 2, "isArchived": true]))
@@ -156,6 +201,48 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("codex failed", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("event_msg", ["type": "task_complete", "error": ["m": 1]]) }) { s, _ in only(s, .finished, "stopped with an error") }
         check("codex interrupted", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("event_msg", ["type": "turn_aborted"]) }) { s, _ in only(s, .finished, "stopped") }
         check("codex closed mid-turn", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.processes[20] = nil }) { s, _ in only(s, .finished, "stopped") }
+        // Codex's question card: the call is answered at once, the card stays up, and the answer comes as a user message.
+        func card(_ h: Home, ago: Double = 40) {
+            h.log("response_item", ["type": "function_call", "name": "request_user_input_async", "call_id": "q1", "arguments": "{}"], ago: ago)
+            h.log("response_item", ["type": "function_call_output", "call_id": "q1", "output": "{\"accepted\":true}"], ago: ago)
+        }
+        func typed(_ h: Home, _ kinds: [String]?) {
+            var message: [String: Any] = ["type": "message", "role": "user", "content": [["type": "input_text", "text": "x"]]]
+            if let kinds { message["internal_chat_message_metadata_passthrough"] = ["content_item_kinds": kinds] }
+            h.log("response_item", message, ago: 10)
+        }
+        check("codex question card", { $0.codexChat(); $0.codexTurn(reviewer: "auto_review"); card($0) }) { s, h in
+            only(s, .needsYou, "waiting for your answer") && s.sessions[0].since == h.now.addingTimeInterval(-40)
+        }
+        check("codex question card with work going on", { h in
+            h.codexChat(); h.codexTurn(reviewer: "auto_review"); card(h)
+            h.log("response_item", ["type": "custom_tool_call", "call_id": "2", "name": "exec", "input": "ls"], ago: 20)
+            h.log("response_item", ["type": "custom_tool_call_output", "call_id": "2"], ago: 15); typed(h, ["environments.environment_context"])
+        }) { s, _ in only(s, .needsYou, "waiting for your answer") }
+        check("codex question card answered", { $0.codexChat(); $0.codexTurn(reviewer: "auto_review"); card($0); typed($0, ["user.text"]) }) { s, _ in only(s, .working, "thinking") }
+        check("codex question card answered, older log format", { $0.codexChat(); $0.codexTurn(reviewer: "auto_review"); card($0); typed($0, nil) }) { s, _ in only(s, .working, "thinking") }
+        check("codex question card answered while the app was not looking", { h in
+            h.codexChat(); h.codexTurn(reviewer: "auto_review"); card(h); _ = h.read(); typed(h, ["user.text"])
+        }) { s, _ in only(s, .working, "thinking") }
+        check("codex turn ends with its question card open", { h in
+            h.codexChat(); h.codexTurn(reviewer: "auto_review"); card(h); h.log("event_msg", ["type": "task_complete", "last_agent_message": "Done."], ago: 5)
+        }) { s, _ in only(s, .needsYou, "asked you a question") }
+        check("codex next turn clears an old question card", { h in
+            h.codexChat(); h.codexTurn(reviewer: "auto_review"); card(h); h.log("event_msg", ["type": "task_complete", "last_agent_message": "Done."], ago: 30)
+            h.log("event_msg", ["type": "task_started"], ago: 20)
+        }) { s, _ in only(s, .working, "thinking") }
+        check("codex log deleted", { h in h.codexChat(); h.codexTurn(reviewer: "user"); _ = h.read(); h.remove("logs/x1.jsonl") }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
+        check("codex log replaced by another", { h in
+            h.codexChat(); h.codexTurn(reviewer: "user"); _ = h.read()
+            // The new file ends its turn early and is longer than what was read, so only a fresh read finds the ending.
+            h.remove("logs/x1.jsonl")
+            h.log("event_msg", ["type": "task_started"], ago: 200); h.log("event_msg", ["type": "task_complete", "last_agent_message": "Done."], ago: 150)
+            for _ in 1...8 { h.log("event_msg", ["type": "agent_reasoning", "text": "…"], ago: 140) }
+        }) { s, _ in only(s, .finished, "done") }
+        check("codex log growing is read from where it stopped", { h in
+            h.codexChat(); h.codexTurn(reviewer: "user"); _ = h.read()
+            h.log("event_msg", ["type": "task_complete", "last_agent_message": "Done."])
+        }) { s, _ in only(s, .finished, "done") }
         check("codex hides reviewer and archived", { $0.codexChat("r", source: "guardian_review"); $0.codexTurn("r", reviewer: "x"); $0.codexChat("z", archived: 1); $0.codexTurn("z", reviewer: "x") }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
         // The same reader has to follow a log as it grows, including a half-written line.
         let h = Home(); h.codexChat(); h.codexTurn(reviewer: "user")
@@ -179,6 +266,18 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("antigravity error", { $0.anti(status: "IDLE", step: 3); $0.antiSay(["type": "ERROR_MESSAGE"]) }) { s, _ in only(s, .finished, "stopped with an error") }
         check("antigravity closed mid-turn", { $0.anti(status: "RUNNING", step: 9); $0.processes[30] = nil }) { s, _ in only(s, .finished, "stopped") }
         check("antigravity editor folder", { $0.anti(status: "RUNNING", step: 9, folder: "antigravity-ide") }) { s, _ in only(s, .needsYou, "waiting for approval") }
+        let junk = "not a database, but long enough to look like a file"
+        check("antigravity unreadable conversation keeps the others", { h in
+            h.anti(status: "RUNNING", step: 9); h.anti(status: "RUNNING", step: 9, id: "a2")
+            h.write(".gemini/antigravity/conversations/a2.db", junk)
+        }) { s, _ in s.sessions.count == 2 && s.rows(.needsYou).map(\.key) == ["a1"] && s.rows(.working).map(\.key) == ["a2"] && s.problems.keys.contains(.antigravity) }
+        check("antigravity unreadable conversation keeps its last state", { h in
+            h.anti(status: "RUNNING", step: 9); h.anti(status: "RUNNING", step: 9, id: "a2"); _ = h.read()
+            h.write(".gemini/antigravity/conversations/a2.db", junk)
+        }) { s, _ in s.rows(.needsYou).count == 2 && s.problems.keys.contains(.antigravity) }
+        check("antigravity unreadable editor list keeps the app's", { h in
+            h.anti(status: "RUNNING", step: 9); h.write(".gemini/antigravity-ide/conversation_summaries.db", junk)
+        }) { s, _ in s.sessions.count == 1 && s.sessions[0].group == .needsYou && s.problems.keys.contains(.antigravity) }
         check("antigravity subagent", { $0.anti(status: "RUNNING", step: 8); $0.anti(status: "RUNNING", step: 8, id: "a2", parent: "a1", depth: 1) }) { s, _ in s.sessions.count == 1 && s.sessions[0].subagents == 1 }
     }
 
@@ -187,6 +286,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         func said(_ text: String) -> [[String: Any]] { [["type": "reasoning", "text": "x?"], ["type": "text", "text": text]] }
         check("cursor working", { $0.cursor(); $0.cursorTurn(); $0.beat(active: 1) }) { s, h in only(s, .working, "working") && s.sessions[0].title == "Trip map" && s.sessions[0].project == "travel-map" && s.sessions[0].since == h.now.addingTimeInterval(-90) }
         check("cursor waiting for approval", { $0.cursor(); $0.cursorTurn("k1", ["awaiting": "approval"]); $0.cursorSay("assistant", call) }) { s, h in only(s, .needsYou, "waiting for approval") && s.sessions[0].since == h.now.addingTimeInterval(-60) }
+        check("cursor waiting for approval, counted as active by the service", { $0.cursor(); $0.cursorTurn("k1", ["awaiting": "approval"]); $0.beat(active: 1) }) { s, _ in only(s, .needsYou, "waiting for approval") }
         check("cursor asked a question", { $0.cursor(); $0.cursorTurn("k1", ["awaiting": "input"]) }) { s, _ in only(s, .needsYou, "asked you a question") }
         check("cursor prompt and account stay out", { $0.cursor(); $0.cursorTurn("k1", ["awaiting": "input"]) }) { s, _ in s.sessions.count == 1 && !"\(s)".contains("SECRET") }
         check("cursor done", { $0.cursor(); $0.cursorTurns(); $0.cursorSay("assistant", said("Done.")) }) { s, _ in only(s, .finished, "done") }
@@ -198,6 +298,24 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("cursor turn newer than the heartbeat", { $0.cursor(); $0.cursorTurn("k1", ["seenAtMs": $0.ms(1)]); $0.beat(active: 0, ago: 2) }) { s, _ in s.sessions.first?.group == .working }
         check("cursor subagent", { $0.cursor(); $0.cursor("task-1"); $0.cursorTurn(); $0.cursorTurn("task-1", ["parentSessionId": "k1"]) }) { s, _ in s.sessions.count == 1 && s.sessions[0].subagents == 1 }
         check("cursor old and archived chats stay out", { $0.cursor(updated: 4000); $0.cursor("k2", archived: true); $0.cursorSay("assistant", said("Done.")); $0.cursorSay("assistant", said("Done."), id: "k2") }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
+        check("cursor prompt sent before its turn is listed", { h in
+            h.cursor(updated: 2000); h.cursorTurns(); h.cursorSay("assistant", said("Done."), saved: 2000); _ = h.read()
+            h.cursor(updated: 1)
+        }) { s, h in only(s, .finished, "done") && s.sessions[0].since == h.now.addingTimeInterval(-2000) }
+        check("cursor prompt sent in an old chat", { h in
+            h.cursor(updated: 90000); h.cursorTurns(); h.cursorSay("assistant", said("Done."), saved: 90000); _ = h.read()
+            h.cursor(updated: 1)
+        }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
+        do {
+            let h = Home(); h.cursor(); h.cursorTurn(); h.beat(active: 1); h.cursorSay("assistant", said("Let me look."))
+            var alerts = Alerts(); _ = alerts.next(h.read())
+            h.remove("Library/Application Support/Cursor/molten/interrupted-turns.json")
+            let gone = h.read()
+            expect("cursor list gone for a moment keeps the chat working", gone.sessions.first?.group == .working && gone.problems.keys.contains(.cursor) && alerts.next(gone) == nil, gone)
+            h.now += 6
+            let later = h.read()
+            expect("cursor list gone for good ends the chat", later.sessions.first?.group == .finished && later.problems.isEmpty, later)
+        }
         check("cursor unreadable list is reported", { $0.claude(status: "busy"); $0.cursor(); $0.write("Library/Application Support/Cursor/molten/interrupted-turns.json", "{") }) { s, _ in s.sessions.count == 1 && s.problems.keys.contains(.cursor) }
         check("cursor link", { $0.cursor(); $0.cursorTurn() }) { s, _ in s.sessions.first?.target == .link(URL(string: "cursor://anysphere.cursor-deeplink/agent?id=k1")!, app: "com.todesktop.230313mzl4w4u92") }
         expect("cursor odd id gives no link", Target.cursor("a&prompt=hi") == nil)
@@ -230,6 +348,10 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("newest chat's limit wins", { h in for id in ["x1", "x2"] { h.codexChat(id); h.codexTurn(id, reviewer: "user") }; limits(h, 30, ago: 20); limits(h, 10, ago: 90, id: "x2") }) { s, _ in s.usage.map(\.percent) == [30] }
         check("background chat still gives the limit", { $0.codexChat(source: "subagent"); $0.codexTurn(reviewer: "user"); limits($0, 12, ago: 90) }) { s, _ in s.sessions.isEmpty && s.usage.count == 1 }
         check("other allowances are ignored", { $0.codexChat(); $0.codexTurn(reviewer: "user"); limits($0, 99, ago: 90, limit: "codex_other") }) { s, _ in s.usage.isEmpty && s.sessions.count == 1 }
+        check("limit with a nonsense reset time is left out", { h in
+            h.codexChat(); h.codexTurn(reviewer: "user")
+            h.log("event_msg", ["type": "token_count", "rate_limits": ["limit_id": "codex", "primary": ["used_percent": 5, "window_minutes": 300, "resets_at": 1e300]]], ago: 90)
+        }) { s, _ in s.usage.isEmpty && s.sessions.count == 1 }
         func claude(_ h: Home, _ text: String) { h.write("Library/Application Support/Agent Status/claude-limits.json", text) }
         func saved(_ h: Home, _ five: String = "9") -> String {
             """
@@ -283,6 +405,37 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("antigravity editor opens the editor", { $0.anti(status: "RUNNING", step: 8, folder: "antigravity-ide") }) { s, _ in s.sessions.first?.target == .app("com.google.antigravity-ide") }
         expect("chatgpt link", Target.chatgpt("a-1") == .link(URL(string: "https://chatgpt.com/c/a-1")!, app: "com.openai.codex"))
         for bad in ["", "../x", "a?prompt=hi", "a#b", "a b", "new/../x", "a%2Fb", "é"] { expect("odd id gives no link: " + bad, Target.codex(bad) == nil) }
+    }
+
+    static func databases() {
+        let h = Home(), file = h.url.appendingPathComponent("t.db")
+        try! FileManager.default.createDirectory(at: h.url, withIntermediateDirectories: true)
+        func state() -> String { do { return try Database.query(file, "select state from t").first?["state"] as? String ?? "nothing" } catch { return "error" } }
+        var owner: OpaquePointer?
+        sqlite3_open(file.path, &owner)
+        // The newest state is kept beside the database, in its -wal file, until the owner tidies up.
+        sqlite3_exec(owner, "pragma journal_mode=wal; pragma wal_autocheckpoint=0; create table t(state text); insert into t values('working'); pragma wal_checkpoint(truncate); update t set state='needs you';", nil, nil, nil)
+        expect("database in use gives its newest state", state() == "needs you", state())
+        sqlite3_exec(owner, "pragma locking_mode=exclusive; begin immediate; update t set state='needs you';", nil, nil, nil)
+        expect("locked database is an error, not its old state", state() == "error", state())
+        sqlite3_exec(owner, "commit; pragma locking_mode=normal; select count(*) from t; pragma wal_checkpoint(truncate);", nil, nil, nil)
+        sqlite3_close(owner)
+        for side in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: file.path + side) }
+        expect("database of a closed app still opens", state() == "needs you", state())
+
+        // A tool whose database is busy keeps its rows for a moment, marked as a problem.
+        let c = Home(); c.codexChat(); c.codexTurn(reviewer: "user")
+        expect("codex readable", only(c.read(), .working, "thinking"))
+        var lock: OpaquePointer?
+        sqlite3_open(c.url.appendingPathComponent(".codex/state_5.sqlite").path, &lock)
+        sqlite3_exec(lock, "begin exclusive;", nil, nil, nil)
+        let busy = c.read()
+        expect("busy tool keeps its rows and says so", busy.sessions.count == 1 && busy.sessions[0].group == .working && busy.problems.keys.contains(.codex), busy)
+        c.now += 11
+        let still = c.read()
+        expect("tool that stays unreadable is dropped", still.sessions.isEmpty && still.problems.keys.contains(.codex), still)
+        sqlite3_exec(lock, "commit;", nil, nil, nil); sqlite3_close(lock)
+        expect("tool readable again", only(c.read(), .working, "thinking"))
     }
 
     static func together() {

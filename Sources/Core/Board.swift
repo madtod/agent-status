@@ -25,6 +25,8 @@ struct Snapshot {
 /// Reads every tool. One failing never hides the others.
 final class Board {
     private let claude = ClaudeReader(), codex = CodexReader(), antigravity = AntigravityReader(), cursor = CursorReader(), chatgpt = ChatGPTReader()
+    /// The rows each tool gave the last time all of it could be read.
+    private var kept: [Tool: (rows: [Session], at: Date)] = [:]
 
     func read(_ context: Context) -> Snapshot {
         var result = Snapshot(updated: context.now)
@@ -33,10 +35,22 @@ final class Board {
             (.cursor, cursor.read), (.chatgpt, chatgpt.read),
         ]
         for (tool, read) in readers {
-            do { result.sessions += try read(context) } catch {
-                result.problems[tool] = (error as? ReadError)?.message ?? error.localizedDescription
+            do {
+                let rows = try read(context)
+                kept[tool] = (rows, context.now)
+                result.sessions += rows
+            } catch {
+                let failure = error as? ReadError
+                result.problems[tool] = failure?.message ?? error.localizedDescription
+                // The part that could be read is shown. Failing that, the last rows stay for a moment, marked as a
+                // problem, rather than vanish and come back; a tool that stays unreadable is dropped.
+                if let rows = failure?.rows { result.sessions += rows }
+                else if let last = kept[tool], context.now.timeIntervalSince(last.at) < Limits.kept { result.sessions += last.rows }
             }
         }
+        // Two rows with one id would confuse the window.
+        var seen = Set<String>()
+        result.sessions = result.sessions.filter { seen.insert($0.id).inserted }
         result.usage = Usage.claude(home: context.home) + codex.usage
         return result
     }

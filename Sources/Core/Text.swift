@@ -43,10 +43,21 @@ func activity(_ name: String?) -> String {
     return "using a tool"
 }
 
+/// A time in seconds or milliseconds. Other tools' files are not trusted: a time that cannot be
+/// real (after the year 2100) is left out, because the window cannot count that far and would crash.
 func date(milliseconds value: Any?) -> Date? {
     guard let n = (value as? NSNumber)?.doubleValue, n > 0 else { return nil }
-    return Date(timeIntervalSince1970: n > 1e11 ? n / 1000 : n)
+    let seconds = n > 1e11 ? n / 1000 : n
+    return seconds <= 4_102_444_800 ? Date(timeIntervalSince1970: seconds) : nil
 }
+
+/// Whole seconds from `start` to `now`: never negative, and never more than a number can hold.
+func elapsed(since start: Date, now: Date) -> Int {
+    Int(min(max(0, now.timeIntervalSince(start)), 4e9))
+}
+
+/// One parser for every timestamp: making one costs far more than using it.
+private let isoParser = ISO8601DateFormatter()
 
 func date(iso text: String?) -> Date? {
     guard var s = text, s.count >= 19 else { return nil }
@@ -56,6 +67,5 @@ func date(iso text: String?) -> Date? {
         let rest = s[s.index(after: dot)...].drop { $0.isNumber }
         s = String(s[..<dot]) + rest
     }
-    let formatter = ISO8601DateFormatter()
-    return formatter.date(from: s) ?? formatter.date(from: s + "Z")
+    return isoParser.date(from: s) ?? isoParser.date(from: s + "Z")
 }

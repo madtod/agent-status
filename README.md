@@ -89,13 +89,15 @@ Get the new version into the same folder (`git pull`, or download the ZIP again 
 | No Claude bars | Restart Claude, send a message and wait for the reply. Check that you are on a paid plan, and that your organization allows plugins. |
 | "Claude Code was not found" | Open the Code tab in the Claude app once, then run `install-mod.sh` again. |
 | `swiftc` or developer tools are missing | Run `xcode-select --install`, wait for it to finish, then try again. |
-| "… can't be read right now" | That tool may have changed its files in an update. The other tools keep working. |
+| "… can't be read right now" | If it goes away by itself, the tool's files were only busy. If it stays, that tool may have changed its files in an update. The other tools keep working. |
 | A click does nothing useful | Claude sessions in a terminal have no chat to open, and Antigravity can only be brought forward. |
 
 ## Privacy
 
 Everything stays on your Mac. The app reads the tools' own local files, never goes online and never reads sign-in files or tokens.
-It checks whether a last message ends with a question mark, but never shows, keeps or logs message text.
+It shows each chat's title as the tool itself lists it, in the window and in the menu bar list, so anyone who sees your screen sees those
+titles. A Codex chat that has no name yet is listed by the first line of your first message.
+Apart from that, it checks whether a last message ends with a question mark, but never shows, keeps or logs message text.
 Cursor's list of running chats also holds your prompts and an account id; the app uses neither.
 
 ## Licence
@@ -120,23 +122,33 @@ These links are not documented by the tools. A link only opens a chat and never 
 
 ## Rules
 
-- The app never writes to another tool's files, changes its settings or adds hooks to it. The optional `claude-mod` is the one
-  thing that runs inside another tool. It writes only `claude-limits.json`, and only `install-mod.sh` changes Claude's settings.
+- The app never writes to another tool's files, changes its settings or adds hooks to it. One thing does change on disk:
+  reading a database makes SQLite refresh the small lock file (`-shm`) that the tool already keeps beside it. Its data is not touched.
+- The optional `claude-mod` is the one thing that runs inside another tool. It writes only `claude-limits.json`, and only
+  `install-mod.sh` changes Claude's settings.
 - Never go online. Never read `auth.json`, `*.key` files or tokens.
-- Message text may be checked for a closing question mark. It is never shown, kept or logged.
-- One tool failing must not hide the others.
+- Message text may be checked for a closing question mark. It is never shown, kept or logged. The one exception is a title:
+  a Codex chat with no name yet is listed by the first line of its first message.
+- One tool failing must not hide the others, and one unreadable chat must not hide the rest of its tool.
+- A database that is busy is an error for that refresh, never a reason to show what it held earlier. The tool's last rows
+  stay for up to ten seconds, with the warning, and are then dropped.
 
 ## Where each state comes from
 
 | | List | Working / finished | Needs you |
 |---|---|---|---|
 | Claude | `~/.claude/sessions/*.json`, plus the app's session records | `status` is `busy` / `idle` | `status` is `waiting` |
-| Codex | `threads` in `~/.codex/state_N.sqlite` | `task_started` / `task_complete` / `turn_aborted` in the chat's log | open permission call while `approvals_reviewer` is `user`, or an open `request_user_input` |
+| Codex | `threads` in `~/.codex/state_N.sqlite` | `task_started` / `task_complete` / `turn_aborted` in the chat's log | open permission call while `approvals_reviewer` is `user`, an open `request_user_input`, or a `request_user_input_async` question with no typed answer yet |
 | Antigravity | `conversation_summaries.db` | `status` is `…RUNNING` / `…IDLE` | a step with status 9 in `conversations/<id>.db` |
 | Cursor | `~/.grok/agent-host-daemon/sessions/<id>/meta.json` | the chat has an entry in `interrupted-turns.json` / the entry is gone | that entry has `awaiting`: `approval` or `input` |
 
+A Claude session file left behind by a crash is ignored when its process is gone, or when the process id now belongs to a
+program that started at another time than the `procStart` the file records.
+
 Cursor's `interrupted-turns.json` is in `~/Library/Application Support/Cursor/molten`. An entry left behind by a crash is ignored when Cursor's
 agent service is gone or its `heartbeat.json` says that nothing is running.
+A finished Cursor chat is dated by when its messages were last saved, not by the chat's own time, which also moves when a
+prompt is sent. If the list of running turns vanishes while chats are running, they keep their state for five seconds first.
 
 ChatGPT chats run on ChatGPT's servers, also when opened in the same app as Codex. Only their title and last change are
 stored locally (`local_thread_catalog` in `~/.codex/sqlite/codex.db`), so they are listed under **Online chats** without a status.
@@ -146,8 +158,18 @@ In the other four, a finished turn whose last message ends with a question also 
 Finished sessions stay for an hour. Codex's automatic review sessions are hidden.
 
 These are the tools' private formats, seen working on 29 December 2026 (Claude 2.1.358, Codex 0.180 alpha, Antigravity 2.42, Cursor 3.32).
-An update can change them. Not yet seen live: Claude plan approvals and permission prompts, and Codex `require_escalated` or question prompts waiting for a person,
+An update can change them. Not yet seen live: Claude plan approvals and permission prompts, Codex `require_escalated` prompts waiting for a person,
 and a Cursor chat that failed; it would probably be listed as stopped.
+
+A Codex question card comes from `request_user_input_async`, which returns at once while the card stays open and Codex works on.
+The chat counts as **Needs you** from that call until the next message you type in the same turn, which is how the answer is
+logged. If the turn ends with the card still open, the chat stays **Needs you** as a question, and the answer then starts a new turn.
+Worked out from a saved log of 17 November 2026 and seen live on 29 December 2026, both ways. An online ChatGPT chat stores nothing
+locally about a waiting question, so its card cannot be shown.
+
+Seen live in Cursor on 29 December 2026: a chat waiting for approval stays counted in `heartbeat.json` as an active turn (43 seconds
+in the test). A prompt sent to an existing chat is saved first and listed as a running turn within 0.3 seconds; the chat's own time
+does not move until the turn ends. The list of running turns was never missing.
 
 ## Building and checking
 
