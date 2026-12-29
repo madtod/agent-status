@@ -5,7 +5,7 @@ import Foundation
 final class AntigravityReader {
     static let waitingStep = 9
     /// The app and its separate editor use the same layout in two folders.
-    private static let folders = [".gemini/antigravity", ".gemini/antigravity-ide"]
+    private static let folders = [(".gemini/antigravity", "com.google.antigravity"), (".gemini/antigravity-ide", "com.google.antigravity-ide")]
 
     private typealias Last = (activity: String?, asked: Bool, failed: Bool)
     private var steps: [String: (size: UInt64, last: Last)] = [:]
@@ -13,7 +13,8 @@ final class AntigravityReader {
     func read(_ context: Context) throws -> [Session] {
         let appOpen = context.processes.values.contains { $0.contains("/Antigravity") }
         var rows: [Session] = []
-        for folder in Self.folders.map(context.path) {
+        for (path, app) in Self.folders {
+            let folder = context.path(path)
             let list = folder.appendingPathComponent("conversation_summaries.db")
             guard Files.exists(list) else { continue }
             let all = try Database.query(list, """
@@ -33,7 +34,7 @@ final class AntigravityReader {
                 var row = Session(tool: .antigravity, key: id, title: shortTitle(text(chat, "title")),
                                   project: projectName(Self.workspace(text(chat, "workspace_uris"))),
                                   group: .working, detail: "thinking",
-                                  since: date(iso: text(chat, "last_user_input_time")) ?? changed)
+                                  since: date(iso: text(chat, "last_user_input_time")) ?? changed, target: .app(app))
                 let last = lastStep(folder, id)
                 guard running(chat) && appOpen else {
                     let stopped = running(chat) || (chat["killed"] as? NSNumber)?.boolValue == true

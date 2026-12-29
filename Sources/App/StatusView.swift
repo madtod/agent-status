@@ -46,7 +46,7 @@ struct StatusView: View {
                 .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 2)
                 .accessibilityAddTraits(.isHeader)
                 ForEach(rows) { row in
-                    SessionRow(row: row)
+                    clickable(row)
                     if row.id != rows.last?.id { Divider().padding(.leading, 36) }
                 }
             }
@@ -54,6 +54,26 @@ struct StatusView: View {
             .background(highlighted ? Color.orange.opacity(0.14) : Color.clear)
             Divider()
         }
+    }
+
+    @ViewBuilder private func clickable(_ row: Session) -> some View {
+        if let target = row.target {
+            Button { monitor.open(target) } label: {
+                SessionRow(row: row, hint: hint(row, target)).contentShape(Rectangle())
+                    .background(Color.primary.opacity(monitor.hovered == row.id ? 0.08 : 0))
+            }
+            .buttonStyle(.plain)
+            .onHover { inside in
+                if inside { monitor.hovered = row.id } else if monitor.hovered == row.id { monitor.hovered = nil }
+            }
+        } else {
+            SessionRow(row: row, hint: "No chat to open")
+        }
+    }
+
+    private func hint(_ row: Session, _ target: Target) -> String {
+        if case .app = target { return "Click to bring \(row.tool.rawValue) forward" }
+        return "Click to open this chat"
     }
 
     private func message(_ title: String, _ detail: String?) -> some View {
@@ -139,6 +159,7 @@ struct UsageView: View {
 
 struct SessionRow: View {
     let row: Session
+    let hint: String
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -154,7 +175,7 @@ struct SessionRow: View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 7)
-        .help("\(row.title)\n\(line)")
+        .help("\(row.title)\n\(line)\n\(hint)")
         .accessibilityElement(children: .combine)
     }
 

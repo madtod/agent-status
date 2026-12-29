@@ -24,7 +24,8 @@ final class ClaudeReader {
             var row = Session(tool: .claude, key: id,
                               title: shortTitle(record?["title"] as? String ?? live["name"] as? String),
                               project: projectName(live["cwd"] as? String),
-                              group: .working, detail: "thinking", since: prompted)
+                              group: .working, detail: "thinking", since: prompted,
+                              target: .claude(record?["record"] as? String))
             let status = live["status"] as? String
             if status == "idle" {
                 let end = ending(id, context)
@@ -49,7 +50,8 @@ final class ClaudeReader {
                   context.now.timeIntervalSince(last) < Limits.question,
                   (record["completedTurns"] as? NSNumber)?.intValue ?? 0 > 0 else { continue }
             let row = Session(tool: .claude, key: id, title: shortTitle(record["title"] as? String),
-                              project: projectName(record["cwd"] as? String), group: .finished, detail: "done", since: last)
+                              project: projectName(record["cwd"] as? String), group: .finished, detail: "done", since: last,
+                              target: .claude(record["record"] as? String))
             let end = ending(id, context)
             let at = date(milliseconds: record["lastTurnEdgeAt"]) ?? last
             if let r = ended(row, outcome: end.outcome, asked: end.asked, at: at, now: context.now) { rows.append(r) }
@@ -68,7 +70,9 @@ final class ClaudeReader {
                     if records[file.path]?.modified != modified {
                         guard let all = Files.json(file) else { continue }
                         let keep = ["cliSessionId", "title", "cwd", "isArchived", "lastActivityAt", "lastTurnEdgeAt", "completedTurns"]
-                        records[file.path] = (modified, all.filter { keep.contains($0.key) })
+                        var record = all.filter { keep.contains($0.key) }
+                        record["record"] = file.deletingPathExtension().lastPathComponent
+                        records[file.path] = (modified, record)
                     }
                     if let record = records[file.path]?.record, let id = record["cliSessionId"] as? String { result[id] = record }
                 }

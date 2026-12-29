@@ -41,7 +41,7 @@ final class CodexReader {
             var row = Session(tool: .codex, key: id,
                               title: shortTitle(name?.isEmpty == false ? name : chat["title"] as? String),
                               project: projectName(chat["cwd"] as? String),
-                              group: .working, detail: "thinking", since: turn.started ?? updated)
+                              group: .working, detail: "thinking", since: turn.started ?? updated, target: .codex(id))
             guard turn.running else {
                 guard let end = turn.finished else { return nil }
                 return ended(row, outcome: turn.outcome, asked: turn.asked, at: end, now: context.now)

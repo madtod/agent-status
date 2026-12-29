@@ -21,6 +21,8 @@ struct Session: Identifiable, Equatable {
     /// Needs you: waiting since. Working: turn started. Finished: ended. Unknown: last changed.
     var since: Date
     var subagents = 0
+    /// Nil when there is no chat to open, such as a session in a terminal.
+    var target: Target?
     var id: String { tool.rawValue + ":" + key }
 }
 

@@ -84,7 +84,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
 
 @main struct Checks {
     static func main() {
-        text(); claude(); codex(); antigravity(); chatgpt(); usage(); alerts(); together()
+        text(); claude(); codex(); antigravity(); chatgpt(); usage(); alerts(); targets(); together()
         print(failures == 0 ? "PASS: \(passed) checks" : "\(failures) of \(passed + failures) checks failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -212,6 +212,19 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         run("old one appearing is silent", [[], [row(.finished, -500), row(.needsYou, -500, key: "b")]], [nil, nil])
         run("very short second turn", [[row(.finished, -60)], [row(.finished, -1)]], [nil, .finished])
         run("back after a read problem", [[row(.needsYou, -5)], [], [row(.needsYou, -5)]], [nil, nil, nil], broken: 1)
+    }
+
+    static func targets() {
+        func url(_ s: Snapshot) -> String? { if case .link(let u, _)? = s.sessions.first?.target { return u.absoluteString }; return nil }
+        func record(_ h: Home) { h.write("Library/Application Support/Claude/claude-code-sessions/a/b/local_1.json", h.line(["cliSessionId": "c1", "title": "Notes", "cwd": "/u/docs", "lastActivityAt": h.ms(600), "completedTurns": 2])) }
+        check("claude link", { $0.claude(status: "busy"); record($0) }) { s, _ in url(s) == "claude://claude.ai/epitaxy/local_1" }
+        check("closed claude link", { record($0) }) { s, _ in s.sessions.count == 1 && url(s) == "claude://claude.ai/epitaxy/local_1" }
+        check("claude in a terminal has none", { $0.claude(status: "busy") }) { s, _ in s.sessions.count == 1 && s.sessions[0].target == nil }
+        check("codex link", { $0.codexChat(); $0.codexTurn(reviewer: "user") }) { s, _ in url(s) == "codex://threads/x1" }
+        check("antigravity opens the app", { $0.anti(status: "RUNNING", step: 8) }) { s, _ in s.sessions.first?.target == .app("com.google.antigravity") }
+        check("antigravity editor opens the editor", { $0.anti(status: "RUNNING", step: 8, folder: "antigravity-ide") }) { s, _ in s.sessions.first?.target == .app("com.google.antigravity-ide") }
+        expect("chatgpt link", Target.chatgpt("a-1") == .link(URL(string: "https://chatgpt.com/c/a-1")!, app: "com.openai.codex"))
+        for bad in ["", "../x", "a?prompt=hi", "a#b", "a b", "new/../x", "a%2Fb", "é"] { expect("odd id gives no link: " + bad, Target.codex(bad) == nil) }
     }
 
     static func together() {

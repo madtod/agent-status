@@ -1,7 +1,7 @@
 # Agent Status
 
 A small Mac window that lists Claude, Codex and Antigravity sessions as **Needs you**, **Working** or **Finished**.
-It only watches: there is nothing to approve or answer in it, and it runs locally on one Mac.
+Clicking a session opens its chat. The app itself only watches: there is nothing to approve or answer in it, and it runs locally on one Mac.
 
 ```sh
 sh scripts/check.sh   # checks on made-up sessions
@@ -20,6 +20,17 @@ Turn sounds off with the speaker in the window or **Play Sounds** in the menu ba
 **Plan limits** shows the Codex limit from the `rate_limits` in its newest session log, with the time it was recorded.
 Checked on 29 December 2026: Claude keeps its limits only inside the desktop app's compressed web storage, in a record that also
 holds chat data and was nine hours old, and Antigravity saves none. Neither is shown.
+
+## Opening a chat
+
+| | Opens |
+|---|---|
+| Claude | `claude://claude.ai/epitaxy/local_…`; nothing for sessions in a terminal |
+| Codex | `codex://threads/<id>` |
+| ChatGPT | `https://chatgpt.com/c/<id>`, handed to the ChatGPT app |
+| Antigravity | only the app, as it has no link to a conversation |
+
+These links are not documented by the tools. A link only opens a chat and never carries a prompt.
 
 ## Rules
 

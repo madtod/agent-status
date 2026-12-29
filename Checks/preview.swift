@@ -5,7 +5,7 @@ import SwiftUI
         _ = NSApplication.shared
         let now = Date(), out = URL(fileURLWithPath: CommandLine.arguments[1])
         func s(_ t: Tool, _ title: String, _ p: String, _ g: Group, _ d: String, _ ago: Double, _ o: Outcome = .done, _ n: Int = 0) -> Session {
-            Session(tool: t, key: title, title: title, project: p, group: g, outcome: o, detail: d, since: now.addingTimeInterval(-ago), subagents: n)
+            Session(tool: t, key: title, title: title, project: p, group: g, outcome: o, detail: d, since: now.addingTimeInterval(-ago), subagents: n, target: t == .antigravity ? .app("x") : .codex("x"))
         }
         let full = Snapshot(sessions: [
             s(.antigravity, "Update booking form", "showroom", .needsYou, "waiting for approval", 125),
@@ -29,7 +29,9 @@ import SwiftUI
             let size = NSSize(width: 420, height: name == "empty" ? 300 : 760)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: look)
-            let view = NSHostingView(rootView: StatusView(monitor: Monitor(snapshot: snapshot)))
+            let monitor = Monitor(snapshot: snapshot)
+            if name == "dark" { monitor.hovered = "Claude:Fix invoice totals" }
+            let view = NSHostingView(rootView: StatusView(monitor: monitor))
             window.contentView = view
             view.frame = NSRect(origin: .zero, size: size)
             view.layoutSubtreeIfNeeded()

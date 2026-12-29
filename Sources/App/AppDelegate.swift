@@ -1,6 +1,11 @@
 import Combine
 import SwiftUI
 
+/// Lets the first click on a row count while another app is in front.
+final class ClickThroughView: NSHostingView<StatusView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// Owns the window, the menu bar count and the number on the Dock icon.
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let monitor: Monitor
@@ -21,7 +26,7 @@ import SwiftUI
         window.title = "Agent status"
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 340, height: 260)
-        window.contentView = NSHostingView(rootView: StatusView(monitor: monitor))
+        window.contentView = ClickThroughView(rootView: StatusView(monitor: monitor))
         window.center()
         window.setFrameAutosaveName("status")
 
@@ -40,6 +45,11 @@ import SwiftUI
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         showWindow()
         return false
+    }
+
+    /// Opens the chat, or this window when the session has none.
+    @objc func openChat(_ item: NSMenuItem) {
+        if let target = item.representedObject as? Target { monitor.open(target) } else { showWindow() }
     }
 
     @objc func showWindow() {
@@ -93,9 +103,9 @@ import SwiftUI
             guard !rows.isEmpty else { continue }
             menu.addItem(.sectionHeader(title: title))
             for row in rows.prefix(8) {
-                // Choosing one only opens the window: there is nothing to approve from here.
-                let item = NSMenuItem(title: "\(row.title) — \(row.tool.rawValue)", action: #selector(showWindow), keyEquivalent: "")
+                let item = NSMenuItem(title: "\(row.title) — \(row.tool.rawValue)", action: #selector(openChat), keyEquivalent: "")
                 item.target = self
+                item.representedObject = row.target
                 menu.addItem(item)
             }
         }

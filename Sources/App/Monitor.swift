@@ -17,6 +17,11 @@ final class Monitor: ObservableObject {
     /// Checks pass made-up sessions and turn refreshing off.
     init(snapshot: Snapshot = Snapshot(), refreshes: Bool = true) { self.snapshot = snapshot; self.refreshes = refreshes }
 
+    /// Checks listen here instead of opening apps.
+    var open: (Target) -> Void = Opener.open
+    /// The row under the pointer.
+    @Published var hovered: String?
+
     func set(_ snapshot: Snapshot) { self.snapshot = snapshot }
 
     func start() {

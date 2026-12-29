@@ -14,7 +14,7 @@ final class ChatGPTReader {
             """, [since]).compactMap { chat in
             guard let id = chat["thread_id"] as? String, let changed = date(milliseconds: chat["source_updated_at"]) else { return nil }
             return Session(tool: .chatgpt, key: id, title: shortTitle(chat["display_title"] as? String), project: "online chat",
-                           group: .unknown, detail: "last change seen", since: changed)
+                           group: .unknown, detail: "last change seen", since: changed, target: .chatgpt(id))
         }
     }
 }
