@@ -39,11 +39,22 @@ struct Context {
 }
 
 enum Limits {
-    /// Finished sessions stay listed for an hour; unanswered questions for a day.
-    static let finished: TimeInterval = 3600
+    /// Finished sessions are read for a day, the longest choice in `KeepFinished`; the window shows as many as are wanted.
+    static let finished: TimeInterval = 86400
+    /// Unanswered questions stay for a day.
     static let question: TimeInterval = 86400
+    static let onlineChat: TimeInterval = 3600
     /// A tool that cannot be read keeps its last rows this long, so a database that is only busy does not empty the list.
     static let kept: TimeInterval = 10
+}
+
+/// How many hours a finished session stays in the window.
+enum KeepFinished: Int, CaseIterable {
+    case hour = 1, sixHours = 6, day = 24
+    var seconds: TimeInterval { Double(rawValue) * 3600 }
+    var name: String { self == .hour ? "1 hour" : "\(rawValue) hours" }
+    /// The note beside the Finished heading.
+    var note: String { self == .hour ? "Last hour" : "Last \(name)" }
 }
 
 struct ReadError: Error {

@@ -117,7 +117,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
 
 @main struct Checks {
     static func main() {
-        text(); claude(); codex(); antigravity(); cursor(); chatgpt(); usage(); alerts(); targets(); together(); databases()
+        text(); claude(); codex(); antigravity(); cursor(); chatgpt(); usage(); alerts(); targets(); together(); databases(); keeping()
         print(failures == 0 ? "PASS: \(passed) checks" : "\(failures) of \(passed + failures) checks failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -147,7 +147,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("claude asked in chat", { $0.claude(status: "idle", changed: 7200); $0.say("assistant", [["type": "text", "text": "Shall I commit?"]]) }) { s, _ in only(s, .needsYou, "asked you a question") }
         check("claude old question answered since", { $0.claude(status: "idle"); $0.say("assistant", [["type": "text", "text": "Ok?"]]); $0.say("user", "yes"); $0.say("assistant", [["type": "text", "text": "Done."]]) }) { s, _ in only(s, .finished, "done") }
         check("claude question too old", { $0.claude(status: "idle", changed: 90000); $0.say("assistant", [["type": "text", "text": "Ok?"]]) }) { s, _ in s.sessions.isEmpty }
-        check("claude done too long ago", { $0.claude(status: "idle", changed: 4000); $0.say("assistant", [["type": "text", "text": "Done."]]) }) { s, _ in s.sessions.isEmpty }
+        check("claude done too long ago", { $0.claude(status: "idle", changed: 90000); $0.say("assistant", [["type": "text", "text": "Done."]]) }) { s, _ in s.sessions.isEmpty }
         check("claude stopped", { $0.claude(status: "idle"); $0.say("assistant", [["type": "text", "text": "Ok?"]]); $0.say("user", [["type": "text", "text": "[Request interrupted by user]"]]) }) { s, _ in only(s, .finished, "stopped") }
         check("claude error", { $0.claude(status: "idle"); $0.say("assistant", [["type": "text", "text": "API Error"]], extra: ["isApiErrorMessage": true]) }) { s, _ in only(s, .finished, "stopped with an error") }
         check("claude crashed session file", { $0.claude(status: "busy", pid: 99) }) { s, _ in s.sessions.isEmpty }
@@ -310,7 +310,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("cursor service idle", { $0.cursor(); $0.cursorTurn(); $0.beat(active: 0) }) { s, _ in only(s, .finished, "stopped") }
         check("cursor turn newer than the heartbeat", { $0.cursor(); $0.cursorTurn("k1", ["seenAtMs": $0.ms(1)]); $0.beat(active: 0, ago: 2) }) { s, _ in s.sessions.first?.group == .working }
         check("cursor subagent", { $0.cursor(); $0.cursor("task-1"); $0.cursorTurn(); $0.cursorTurn("task-1", ["parentSessionId": "k1"]) }) { s, _ in s.sessions.count == 1 && s.sessions[0].subagents == 1 }
-        check("cursor old and archived chats stay out", { $0.cursor(updated: 4000); $0.cursor("k2", archived: true); $0.cursorSay("assistant", said("Done.")); $0.cursorSay("assistant", said("Done."), id: "k2") }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
+        check("cursor old and archived chats stay out", { $0.cursor(updated: 90000); $0.cursor("k2", archived: true); $0.cursorSay("assistant", said("Done.")); $0.cursorSay("assistant", said("Done."), id: "k2") }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
         check("cursor prompt sent before its turn is listed", { h in
             h.cursor(updated: 2000); h.cursorTurns(); h.cursorSay("assistant", said("Done."), saved: 2000); _ = h.read()
             h.cursor(updated: 1)
@@ -496,6 +496,27 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         run("old one appearing is silent", [[], [row(.finished, -500), row(.needsYou, -500, key: "b")]], [nil, nil])
         run("very short second turn", [[row(.finished, -60)], [row(.finished, -1)]], [nil, .finished])
         run("back after a read problem", [[row(.needsYou, -5)], [], [row(.needsYou, -5)]], [nil, nil, nil], broken: 1)
+    }
+
+    static func keeping() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        func row(_ key: String, _ g: Group, _ ago: Double) -> Session {
+            Session(tool: .claude, key: key, title: "", project: "", group: g, detail: "", since: t.addingTimeInterval(-ago))
+        }
+        let s = Snapshot(sessions: [row("a", .finished, 60), row("b", .finished, 3600), row("c", .finished, 21599), row("d", .finished, 50000),
+                                    row("q", .needsYou, 50000), row("w", .working, 50000), row("o", .unknown, 3000)], updated: t)
+        func keys(_ keep: KeepFinished, _ cleared: Date? = nil) -> String { s.keeping(keep, clearedAt: cleared).sessions.map(\.key).joined() }
+        expect("kept for an hour", keys(.hour) == "aqwo", keys(.hour))
+        expect("kept for six hours", keys(.sixHours) == "abcqwo", keys(.sixHours))
+        expect("kept for a day", keys(.day) == "abcdqwo", keys(.day))
+        expect("clearing takes only finished ones", keys(.day, t) == "qwo", keys(.day, t))
+        expect("one finished after clearing is shown", keys(.day, t.addingTimeInterval(-61)) == "aqwo")
+        expect("names of the choices", KeepFinished.allCases.map(\.name) == ["1 hour", "6 hours", "24 hours"] && KeepFinished.hour.note == "Last hour" && KeepFinished.day.note == "Last 24 hours")
+        check("one finished hours ago is still read", { $0.claude(status: "idle", changed: 80000); $0.say("assistant", [["type": "text", "text": "Done."]]) }) { s, _ in
+            only(s, .finished, "done") && s.keeping(.sixHours, clearedAt: nil).sessions.isEmpty && s.keeping(.day, clearedAt: nil).sessions.count == 1 }
+        var a = Alerts()
+        let quiet = [KeepFinished.hour, .day, .hour, .day].map { a.next(s.keeping($0, clearedAt: nil)) } + [a.next(s.keeping(.day, clearedAt: t)), a.next(s.keeping(.day, clearedAt: nil))]
+        expect("changing the choice makes no sound", quiet.allSatisfy { $0 == nil }, quiet)
     }
 
     static func targets() {

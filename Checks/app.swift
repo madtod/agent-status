@@ -8,7 +8,8 @@ import AppKit
         func row(_ key: String, _ group: Group) -> Session {
             Session(tool: .claude, key: key, title: "Session " + key, project: "docs", group: group, detail: "", since: now, target: key == "c" ? nil : .claude("local_" + key))
         }
-        UserDefaults.standard.removeObject(forKey: "playsSounds")
+        func forget() { for key in ["playsSounds", "keepFinishedHours", "finishedClearedAt"] { UserDefaults.standard.removeObject(forKey: key) } }
+        forget()
         var heard: [Alert] = []
         let monitor = Monitor(snapshot: Snapshot(updated: now), refreshes: false)
         let delegate = AppDelegate(monitor: monitor)
@@ -67,7 +68,22 @@ import AppKit
         expect("off stays silent and is remembered", heard == [.needsYou] && !Monitor(refreshes: false).playsSounds)
         delegate.menuNeedsUpdate(menu)
         expect("menu shows it off", menu.items.first { $0.title == "Play Sounds" }?.state == .off)
-        UserDefaults.standard.removeObject(forKey: "playsSounds")
+        func ended(_ key: String, _ ago: Double) -> Session {
+            Session(tool: .claude, key: key, title: "Session " + key, project: "docs", group: .finished, detail: "done", since: now.addingTimeInterval(-ago))
+        }
+        func listed() -> String { monitor.snapshot.sessions.map(\.key).joined() }
+        let some = [row("n", .needsYou), ended("x", 100), ended("y", 10000), ended("z", 50000)]
+        monitor.set(Snapshot(sessions: some, updated: now)); settle(); heard = []
+        expect("starts with one hour", monitor.keepFinished == .hour && listed() == "nx")
+        monitor.keepFinished = .day; settle()
+        expect("a longer choice shows more at once, and is remembered", listed() == "nxyz" && heard.isEmpty && Monitor(refreshes: false).keepFinished == .day)
+        monitor.clearFinished(); settle()
+        expect("clearing empties Finished only", listed() == "n" && heard.isEmpty)
+        monitor.set(Snapshot(sessions: some + [ended("late", -1)], updated: now.addingTimeInterval(2))); settle()
+        expect("cleared ones stay away, a new one shows", listed() == "nlate")
+        let again = Monitor(snapshot: Snapshot(sessions: some, updated: now), refreshes: false)
+        expect("still cleared after a restart", again.snapshot.sessions.map(\.key) == ["n"])
+        forget()
         expect("both sounds exist", NSSound(named: "Glass") != nil && NSSound(named: "Pop") != nil)
         exit(bad == 0 ? 0 : 1)
     }

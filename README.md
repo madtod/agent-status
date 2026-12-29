@@ -46,7 +46,9 @@ To have it open by itself, add Agent Status in System Settings → General → L
 - **Closing the window** leaves both running. Quit from the menu bar or with ⌘Q.
 - **Sounds:** Glass when a session starts to need you, Pop when one finishes, none when you stop one yourself.
   Turn them off with the speaker in the window or **Play Sounds** in the menu bar.
-- **Finished** sessions stay for an hour. A session that ended with a question counts as **Needs you** for up to a day.
+- **Finished** sessions stay for an hour. Choose 1, 6 or 24 hours at the bottom of the window. **Clear now** takes them all off the
+  list at once; the chats themselves stay in their own apps, and one you continue is listed again.
+- **A session that ended with a question** counts as **Needs you** for up to a day.
 - **Online chats** are ChatGPT chats. They run on ChatGPT's servers, so there is no live status for them.
 
 ## Plan limits and the Claude add-on
@@ -162,7 +164,7 @@ stored locally (`local_thread_catalog` in `~/.codex/sqlite/codex.db`), so they a
 Checked on 29 December 2026: `active_chat_turns` in that database was empty, and the app's log called a chat `idle` while it kept growing.
 
 In the other four, a finished turn whose last message ends with a question also counts as **Needs you**, for up to a day.
-Finished sessions stay for an hour. Codex's automatic review sessions are hidden.
+Finished sessions stay for the time chosen in the window, at most a day; online chats for an hour. Codex's automatic review sessions are hidden.
 
 These are the tools' private formats, seen working on 29 December 2026 (Claude 2.1.358, Codex 0.180 alpha, Antigravity 2.42, Cursor 3.32).
 An update can change them. Not yet seen live: Claude plan approvals and permission prompts, Codex `require_escalated` prompts waiting for a person,
@@ -189,5 +191,5 @@ claude plugin test claude-mod   # checks the add-on; needs the `claude` command
 Only the Command Line Tools are needed, not Xcode. That is why the code avoids `@State` and other SwiftUI macros.
 
 `scripts/icon.swift` drew `Resources/AppIcon.icns` (run it with an `.iconset` folder name, then `iconutil -c icns`).
-`Checks/dump.swift` prints what the window would show; `Checks/preview.swift` draws it with sample sessions;
+`Checks/dump.swift` prints what the window would show with finished chats kept for 24 hours; `Checks/preview.swift` draws it with sample sessions;
 `Checks/app.swift` tests the counts, closing and reopening in a real app that appears for a few seconds.

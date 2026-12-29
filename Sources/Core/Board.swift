@@ -14,6 +14,16 @@ struct Snapshot {
         return working == 0 ? first : "\(first), \(working) working"
     }
 
+    /// Leaves out finished sessions that are older than wanted, or that ended before the list was last cleared.
+    func keeping(_ keep: KeepFinished, clearedAt: Date?) -> Snapshot {
+        guard let updated else { return self }
+        var result = self
+        result.sessions.removeAll {
+            $0.group == .finished && (updated.timeIntervalSince($0.since) >= keep.seconds || $0.since <= clearedAt ?? .distantPast)
+        }
+        return result
+    }
+
     func rows(_ group: Group) -> [Session] {
         sessions.filter { $0.group == group }.sorted {
             if $0.since == $1.since { return $0.id < $1.id }

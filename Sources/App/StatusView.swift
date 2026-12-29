@@ -28,7 +28,7 @@ struct StatusView: View {
                     section("Needs you", s.rows(.needsYou), highlighted: true)
                     section("Working", s.rows(.working))
                     section("Online chats", s.rows(.unknown), note: "No live status")
-                    section("Finished", s.rows(.finished), note: "Last hour")
+                    section("Finished", s.rows(.finished), note: monitor.keepFinished.note)
                 }
             }
         }
@@ -90,6 +90,18 @@ struct StatusView: View {
             ForEach(Tool.allCases.filter { s.problems[$0] != nil }, id: \.self) { tool in
                 Label("\(tool.rawValue) can’t be read right now", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.primary).help(s.problems[tool] ?? "")
+            }
+            HStack {
+                Text("Keep finished chats for")
+                Picker("Keep finished chats for", selection: $monitor.keepFinished) {
+                    ForEach(KeepFinished.allCases, id: \.self) { Text($0.name) }
+                }
+                .labelsHidden().pickerStyle(.menu).controlSize(.small).fixedSize()
+                Spacer()
+                Button("Clear now") { monitor.clearFinished() }
+                    .controlSize(.small)
+                    .disabled(s.rows(.finished).isEmpty)
+                    .help("Take all finished chats off this list. The chats stay in their own apps.")
             }
             HStack {
                 Text("Read-only")
@@ -213,7 +225,7 @@ struct SessionRow: View {
     private func time(at now: Date) -> String {
         let seconds = elapsed(since: row.since, now: now)
         switch row.group {
-        case .finished, .unknown: return seconds < 60 ? "just now" : "\(seconds / 60) min ago"
+        case .finished, .unknown: return seconds < 60 ? "just now" : seconds < 3600 ? "\(seconds / 60) min ago" : "\(seconds / 3600) h ago"
         case .needsYou: return seconds < 60 ? "\(seconds) s" : seconds < 3600 ? "\(seconds / 60) min" : "\(seconds / 3600) h"
         case .working:
             let clock = String(format: "%d:%02d", seconds / 60 % 60, seconds % 60)

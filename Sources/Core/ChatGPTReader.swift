@@ -6,7 +6,7 @@ final class ChatGPTReader {
     func read(_ context: Context) throws -> [Session] {
         let list = context.path(".codex/sqlite/codex.db")
         guard Files.exists(list) else { return [] }
-        let since = String(context.now.timeIntervalSince1970 - Limits.finished)
+        let since = String(context.now.timeIntervalSince1970 - Limits.onlineChat)
         return try Database.query(list, """
             select thread_id, display_title, source_updated_at from local_thread_catalog
             where source_kind = 'chatgpt' and missing_candidate = 0 and source_updated_at > cast(? as real)
