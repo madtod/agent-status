@@ -10,6 +10,15 @@ if [ -e "$target" ]; then
 fi
 pkill -x AgentStatus || true
 for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x AgentStatus >/dev/null || break; sleep 0.3; done
+if pgrep -x AgentStatus >/dev/null; then
+  # It did not quit when asked. The app keeps nothing unsaved, so it is ended outright.
+  pkill -9 -x AgentStatus || true
+  sleep 1
+  if pgrep -x AgentStatus >/dev/null; then
+    echo "Agent Status is still running and could not be closed, so Applications was left as it is. Quit it, then run this again."
+    exit 1
+  fi
+fi
 # The app in use is set aside, not deleted, until the new one is in place.
 old="build/Agent Status (previous).app"
 rm -rf "$old"

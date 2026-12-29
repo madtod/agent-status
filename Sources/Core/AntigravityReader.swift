@@ -9,8 +9,8 @@ final class AntigravityReader {
 
     private typealias Last = (activity: String?, asked: Bool, failed: Bool)
     private var steps: [String: (size: UInt64, modified: Date, last: Last)] = [:]
-    /// Whether each running conversation was waiting when its steps could last be read.
-    private var waiting: [String: Bool] = [:]
+    /// Whether each running conversation was waiting when its steps could last be read, and when that was.
+    private var waiting: [String: (value: Bool, at: Date)] = [:]
 
     func read(_ context: Context) throws -> [Session] {
         let appOpen = context.processes.values.contains { $0.contains("/Antigravity") }
@@ -49,10 +49,11 @@ final class AntigravityReader {
                     if let r = ended(row, outcome: outcome, asked: last.asked, at: changed, now: context.now) { rows.append(r) }
                     continue
                 }
-                // One unreadable conversation must not hide the others: it keeps the state it last had.
+                // One unreadable conversation must not hide the others. It keeps the state it last had, but only
+                // for a moment: an approval answered since must not stay on show.
                 let key = folder.path + "/" + id
-                do { waiting[key] = try isWaiting(folder, id) } catch { note(error) }
-                if waiting[key] == true {
+                do { waiting[key] = (try isWaiting(folder, id), context.now) } catch { note(error) }
+                if let known = waiting[key], known.value, context.now.timeIntervalSince(known.at) < Limits.kept {
                     row.group = .needsYou; row.detail = "waiting for approval"; row.since = changed
                 } else {
                     row.detail = last.activity ?? "thinking"

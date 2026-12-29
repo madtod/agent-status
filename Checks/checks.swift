@@ -243,6 +243,15 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
             h.codexChat(); h.codexTurn(reviewer: "user"); _ = h.read()
             h.log("event_msg", ["type": "task_complete", "last_agent_message": "Done."])
         }) { s, _ in only(s, .finished, "done") }
+        check("codex log rewritten in place at the same size", { h in
+            h.codexChat(); h.codexTurn(reviewer: "user"); h.log("event_msg", ["type": "agent_reasoning", "text": String(repeating: "a", count: 80)], ago: 150); _ = h.read()
+            let file = h.url.appendingPathComponent("logs/x1.jsonl"), size = (try! Data(contentsOf: file)).count
+            var text = h.line(["timestamp": h.iso(200), "type": "event_msg", "payload": ["type": "task_started"]])
+                + h.line(["timestamp": h.iso(100), "type": "event_msg", "payload": ["type": "task_complete", "last_agent_message": "Done."]])
+            text += String(repeating: " ", count: size - text.utf8.count - 1) + "\n"
+            let handle = try! FileHandle(forWritingTo: file); try! handle.write(contentsOf: Data(text.utf8)); try! handle.close()
+            h.touch("logs/x1.jsonl", 5)
+        }) { s, h in only(s, .finished, "done") && (try! Data(contentsOf: h.url.appendingPathComponent("logs/x1.jsonl"))).last == 0x0A }
         check("codex hides reviewer and archived", { $0.codexChat("r", source: "guardian_review"); $0.codexTurn("r", reviewer: "x"); $0.codexChat("z", archived: 1); $0.codexTurn("z", reviewer: "x") }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
         // The same reader has to follow a log as it grows, including a half-written line.
         let h = Home(); h.codexChat(); h.codexTurn(reviewer: "user")
@@ -278,6 +287,10 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("antigravity unreadable editor list keeps the app's", { h in
             h.anti(status: "RUNNING", step: 9); h.write(".gemini/antigravity-ide/conversation_summaries.db", junk)
         }) { s, _ in s.sessions.count == 1 && s.sessions[0].group == .needsYou && s.problems.keys.contains(.antigravity) }
+        check("antigravity unreadable conversation stops counting as waiting after a moment", { h in
+            h.anti(status: "RUNNING", step: 9); _ = h.read()
+            h.write(".gemini/antigravity/conversations/a1.db", junk); h.now += 11
+        }) { s, _ in s.rows(.working).map(\.key) == ["a1"] && s.rows(.needsYou).isEmpty && s.problems.keys.contains(.antigravity) }
         check("antigravity subagent", { $0.anti(status: "RUNNING", step: 8); $0.anti(status: "RUNNING", step: 8, id: "a2", parent: "a1", depth: 1) }) { s, _ in s.sessions.count == 1 && s.sessions[0].subagents == 1 }
     }
 
@@ -316,6 +329,97 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
             let later = h.read()
             expect("cursor list gone for good ends the chat", later.sessions.first?.group == .finished && later.problems.isEmpty, later)
         }
+        // The turn ends while the chat's messages cannot be read: no guess, no sound, then the real ending.
+        func locked(_ name: String, _ parts: [[String: Any]], ends detail: String, sound: Alert?) {
+            let h = Home(); h.cursor(); h.cursorTurn(); h.beat(active: 1)
+            var alerts = Alerts(); _ = alerts.next(h.read())
+            // Saved during the turn, after the app first saw it, so only a fresh read can tell how it ended.
+            h.cursorSay("assistant", parts, saved: 5)
+            h.turns = [:]; h.cursorTurns()
+            var lock: OpaquePointer?
+            sqlite3_open(h.url.appendingPathComponent(".grok/agent-host-daemon/sessions/k1/session.sqlite").path, &lock)
+            sqlite3_exec(lock, "begin exclusive;", nil, nil, nil)
+            let unknown = h.read()
+            expect(name + ": no guess while its messages are locked", unknown.sessions.first?.group == .working && unknown.problems.keys.contains(.cursor) && alerts.next(unknown) == nil, unknown)
+            sqlite3_exec(lock, "commit;", nil, nil, nil); sqlite3_close(lock)
+            let known = h.read()
+            expect(name + ": the real ending once they can be read", only(known, .finished, detail) && alerts.next(known) == sound, known)
+        }
+        locked("cursor cut-off turn", call, ends: "stopped", sound: nil)
+        locked("cursor finished turn", said("Done."), ends: "done", sound: .finished)
+        do {
+            let h = Home(); h.cursor(); h.cursorTurn(); h.beat(active: 1); _ = h.read()
+            h.turns = [:]; h.cursorTurns()
+            // Saved during the turn, so it is this turn's ending that cannot be read.
+            h.write(".grok/agent-host-daemon/sessions/k1/session.sqlite", "not a database, but long enough to look like a file")
+            h.touch(".grok/agent-host-daemon/sessions/k1/session.sqlite", 5)
+            let first = h.read()
+            expect("cursor unreadable chat keeps its row for a moment", first.sessions.first?.group == .working && first.problems.keys.contains(.cursor), first)
+            h.now += 11
+            let later = h.read()
+            expect("cursor unreadable chat is dropped after that", later.sessions.isEmpty && later.problems.keys.contains(.cursor), later)
+        }
+        // A new turn is cut off before anything is saved: the reply on file is the earlier turn's, not this one's.
+        func second(_ name: String, locked: Bool = false, reply: Bool = false, tidied: Bool = false, ends detail: String, sound: Alert?) {
+            let h = Home(); var alerts = Alerts()
+            h.cursor(updated: 600); h.cursorTurns(); h.cursorSay("assistant", said("Done."), saved: 600); _ = alerts.next(h.read())
+            h.cursorTurn("k1", ["seenAtMs": h.ms(30)]); h.beat(active: 1); _ = alerts.next(h.read())
+            if reply { h.cursorSay("assistant", said("Done again."), saved: 5); h.cursor(updated: 5) }
+            if tidied {
+                // The database changes and its time moves, but no message is added.
+                h.sql(".grok/agent-host-daemon/sessions/k1/session.sqlite", "create table if not exists housekeeping(x); insert into housekeeping values(1);")
+                h.touch(".grok/agent-host-daemon/sessions/k1/session.sqlite", 2)
+            }
+            h.turns = [:]; h.cursorTurns()
+            var lock: OpaquePointer?
+            if locked {
+                sqlite3_open(h.url.appendingPathComponent(".grok/agent-host-daemon/sessions/k1/session.sqlite").path, &lock)
+                sqlite3_exec(lock, "begin exclusive;", nil, nil, nil)
+            }
+            let s = h.read()
+            expect(name, only(s, .finished, detail) && alerts.next(s) == sound, s)
+            if locked { sqlite3_exec(lock, "commit;", nil, nil, nil); sqlite3_close(lock) }
+        }
+        second("cursor new turn cut off with nothing saved is not the earlier reply", ends: "stopped", sound: nil)
+        second("cursor new turn cut off with nothing saved, messages locked", locked: true, ends: "stopped", sound: nil)
+        second("cursor new turn that saves its reply finishes", reply: true, ends: "done", sound: .finished)
+        second("cursor new turn cut off after the database was tidied, with no new message", tidied: true, ends: "stopped", sound: nil)
+        do {
+            // The database is away for one refresh just as a turn really finishes: no guess, then the real ending with its sound.
+            let h = Home(), db = ".grok/agent-host-daemon/sessions/k1/session.sqlite"; var alerts = Alerts()
+            h.cursor(updated: 600); h.cursorTurns(); h.cursorSay("assistant", said("Done."), saved: 600); _ = alerts.next(h.read())
+            h.cursorTurn("k1", ["seenAtMs": h.ms(30)]); h.beat(active: 1); _ = alerts.next(h.read())
+            try! FileManager.default.moveItem(at: h.url.appendingPathComponent(db), to: h.url.appendingPathComponent("away.sqlite"))
+            h.turns = [:]; h.cursorTurns(); h.cursor(updated: 5)
+            let away = h.read()
+            expect("cursor database missing as a turn ends: no guess", away.sessions.first?.group == .working && away.problems.keys.contains(.cursor) && alerts.next(away) == nil, away)
+            try! FileManager.default.moveItem(at: h.url.appendingPathComponent("away.sqlite"), to: h.url.appendingPathComponent(db))
+            h.cursorSay("assistant", said("All finished."), saved: 5)
+            let back = h.read()
+            expect("cursor database back: the real ending and its sound", only(back, .finished, "done") && alerts.next(back) == .finished, back)
+        }
+        // The app starts while a turn is already running, so it never read the chat before that turn.
+        check("cursor turn already running at the start, cut off with nothing new", { h in
+            h.cursor(updated: 600); h.cursorSay("assistant", said("Done."), saved: 600); h.cursorTurn("k1", ["seenAtMs": h.ms(30)]); h.beat(active: 1); _ = h.read()
+            h.turns = [:]; h.cursorTurns()
+        }) { s, _ in only(s, .finished, "stopped") }
+        check("cursor turn first seen after its reply was saved still counts as done", { h in
+            h.cursor(); h.cursorTurn(); h.beat(active: 1); h.cursorSay("assistant", said("Done."), saved: 60); _ = h.read()
+            h.turns = [:]; h.cursorTurns()
+        }) { s, _ in only(s, .finished, "done") }
+        check("cursor turn already running at the start, then replies", { h in
+            h.cursor(updated: 600); h.cursorSay("assistant", said("Done."), saved: 600); h.cursorTurn("k1", ["seenAtMs": h.ms(30)]); h.beat(active: 1); _ = h.read()
+            h.cursorSay("assistant", said("Done again."), saved: 5); h.cursor(updated: 5); h.turns = [:]; h.cursorTurns()
+        }) { s, _ in only(s, .finished, "done") }
+        check("cursor entry with a stop time is not running", { $0.cursor(); $0.cursorTurn("k1", ["turnStoppedAtMs": $0.ms(30)]); $0.beat(active: 1) }) { s, _ in only(s, .finished, "stopped") }
+        check("cursor service gone, its process id taken by another program", { h in
+            h.cursor(); h.cursorTurn(); h.beat(active: 1, ago: 5000); h.processes[40] = "/Applications/Safari.app/Contents/MacOS/Safari"
+        }) { s, _ in only(s, .finished, "stopped") }
+        check("cursor heartbeat half a minute old still counts", { $0.cursor(); $0.cursorTurn(); $0.beat(active: 1, ago: 30) }) { s, _ in only(s, .working, "working") }
+        check("cursor after the Mac wakes, an old heartbeat is not yet the service gone", { h in
+            h.cursor(); h.cursorTurn("k1", ["awaiting": "approval"]); h.beat(active: 1); _ = h.read()
+            h.now += 8 * 3600
+        }) { s, _ in only(s, .needsYou, "waiting for approval") }
         check("cursor unreadable list is reported", { $0.claude(status: "busy"); $0.cursor(); $0.write("Library/Application Support/Cursor/molten/interrupted-turns.json", "{") }) { s, _ in s.sessions.count == 1 && s.problems.keys.contains(.cursor) }
         check("cursor link", { $0.cursor(); $0.cursorTurn() }) { s, _ in s.sessions.first?.target == .link(URL(string: "cursor://anysphere.cursor-deeplink/agent?id=k1")!, app: "com.todesktop.230313mzl4w4u92") }
         expect("cursor odd id gives no link", Target.cursor("a&prompt=hi") == nil)
@@ -410,18 +514,36 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
     static func databases() {
         let h = Home(), file = h.url.appendingPathComponent("t.db")
         try! FileManager.default.createDirectory(at: h.url, withIntermediateDirectories: true)
-        func state() -> String { do { return try Database.query(file, "select state from t").first?["state"] as? String ?? "nothing" } catch { return "error" } }
+        func state(_ file: URL) -> String { do { return try Database.query(file, "select state from t").first?["state"] as? String ?? "nothing" } catch { return "error" } }
         var owner: OpaquePointer?
         sqlite3_open(file.path, &owner)
         // The newest state is kept beside the database, in its -wal file, until the owner tidies up.
         sqlite3_exec(owner, "pragma journal_mode=wal; pragma wal_autocheckpoint=0; create table t(state text); insert into t values('working'); pragma wal_checkpoint(truncate); update t set state='needs you';", nil, nil, nil)
-        expect("database in use gives its newest state", state() == "needs you", state())
+        expect("database in use gives its newest state", state(file) == "needs you", state(file))
         sqlite3_exec(owner, "pragma locking_mode=exclusive; begin immediate; update t set state='needs you';", nil, nil, nil)
-        expect("locked database is an error, not its old state", state() == "error", state())
+        expect("locked database is an error, not its old state", state(file) == "error", state(file))
         sqlite3_exec(owner, "commit; pragma locking_mode=normal; select count(*) from t; pragma wal_checkpoint(truncate);", nil, nil, nil)
         sqlite3_close(owner)
         for side in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: file.path + side) }
-        expect("database of a closed app still opens", state() == "needs you", state())
+        expect("database of a closed app still opens", state(file) == "needs you", state(file))
+
+        // A tool's update changed a table. The change is in the -wal file; the main file still has the old table and rows.
+        let other = Home(), changed = other.url.appendingPathComponent("t.db")
+        try! FileManager.default.createDirectory(at: other.url, withIntermediateDirectories: true)
+        sqlite3_open(changed.path, &owner)
+        sqlite3_exec(owner, "pragma journal_mode=wal; pragma wal_autocheckpoint=0; create table t(state text); insert into t values('old'); pragma wal_checkpoint(truncate); alter table t rename column state to status;", nil, nil, nil)
+        expect("changed table is an error, not the rows from before", state(changed) == "error", state(changed))
+        sqlite3_close(owner)
+
+        // A database that will not open, but has newer changes waiting in its -wal file, is not read as unchanging.
+        let third = Home(), waiting = third.url.appendingPathComponent("t.db")
+        try! FileManager.default.createDirectory(at: third.url, withIntermediateDirectories: true)
+        sqlite3_open(waiting.path, &owner)
+        sqlite3_exec(owner, "pragma journal_mode=wal; pragma wal_autocheckpoint=0; create table t(state text); insert into t values('old'); pragma wal_checkpoint(truncate); update t set state='new';", nil, nil, nil)
+        for side in ["-wal", "-shm"] { try! FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: waiting.path + side) }
+        expect("database that will not open with changes waiting is an error", state(waiting) == "error", state(waiting))
+        for side in ["-wal", "-shm"] { try! FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: waiting.path + side) }
+        sqlite3_close(owner)
 
         // A tool whose database is busy keeps its rows for a moment, marked as a problem.
         let c = Home(); c.codexChat(); c.codexTurn(reviewer: "user")

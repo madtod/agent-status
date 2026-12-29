@@ -59,10 +59,13 @@ enum Database {
         guard Files.exists(url) else { throw ReadError(message: "\(url.lastPathComponent) is missing") }
         do {
             do { return try run(url, "mode=ro", sql, values) } catch let failure as Failure {
-                // In use this instant: the next refresh reads it. Reading it as an unchanging file here would
-                // quietly give what it held before its latest changes.
-                guard ![SQLITE_BUSY, SQLITE_LOCKED, SQLITE_PROTOCOL].contains(failure.code) else { throw failure }
-                // With the owning app closed, its database only opens as an unchanging file.
+                // An app that has closed and tidied up leaves a database that will not open this way: it cannot be
+                // opened at all, and has no -wal or -shm file beside it. Only then is it read as an unchanging file,
+                // and with no -wal there is nothing newer to miss. Every other failure is reported: read as
+                // unchanging, a busy database or one whose tables an update has changed would quietly give what
+                // it held before.
+                let tidy = !["-wal", "-shm"].contains { Files.exists(URL(fileURLWithPath: url.path + $0)) }
+                guard failure.code == SQLITE_CANTOPEN, tidy else { throw failure }
                 return try run(url, "immutable=1", sql, values)
             }
         } catch let failure as Failure {

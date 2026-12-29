@@ -130,8 +130,11 @@ These links are not documented by the tools. A link only opens a chat and never 
 - Message text may be checked for a closing question mark. It is never shown, kept or logged. The one exception is a title:
   a Codex chat with no name yet is listed by the first line of its first message.
 - One tool failing must not hide the others, and one unreadable chat must not hide the rest of its tool.
-- A database that is busy is an error for that refresh, never a reason to show what it held earlier. The tool's last rows
-  stay for up to ten seconds, with the warning, and are then dropped.
+- A database that is busy, or whose tables an update has changed, is an error for that refresh, never a reason to show what
+  it held earlier. It is read as an unchanging file only when it will not open at all and has no `-wal` or `-shm` file
+  beside it, which is how a closed app leaves it.
+- What cannot be read is not guessed. A tool's last rows, a chat's last row and a conversation's last approval state stay for
+  up to ten seconds, with the warning and without a sound, and are then dropped.
 
 ## Where each state comes from
 
@@ -145,10 +148,14 @@ These links are not documented by the tools. A link only opens a chat and never 
 A Claude session file left behind by a crash is ignored when its process is gone, or when the process id now belongs to a
 program that started at another time than the `procStart` the file records.
 
-Cursor's `interrupted-turns.json` is in `~/Library/Application Support/Cursor/molten`. An entry left behind by a crash is ignored when Cursor's
-agent service is gone or its `heartbeat.json` says that nothing is running.
+Cursor's `interrupted-turns.json` is in `~/Library/Application Support/Cursor/molten`. An entry left behind by a crash is ignored when it has
+a stop time, when Cursor's agent service is gone, or when its `heartbeat.json` says that nothing is running. The service rewrites
+that file every two seconds, so one left alone for a minute also means the service is gone (except just after the Mac wakes).
 A finished Cursor chat is dated by when its messages were last saved, not by the chat's own time, which also moves when a
-prompt is sent. If the list of running turns vanishes while chats are running, they keep their state for five seconds first.
+prompt is sent. A reply that was already the chat's last message before its latest turn
+belongs to an earlier turn: with no newer message, that turn counts as stopped, not as done. The message itself is compared, by
+its number and key in the database, because the database's own time also moves when it tidies up. A database that is missing
+is not known, which is different from holding nothing newer. If the list of running turns vanishes while chats are running, they keep their state for five seconds first.
 
 ChatGPT chats run on ChatGPT's servers, also when opened in the same app as Codex. Only their title and last change are
 stored locally (`local_thread_catalog` in `~/.codex/sqlite/codex.db`), so they are listed under **Online chats** without a status.

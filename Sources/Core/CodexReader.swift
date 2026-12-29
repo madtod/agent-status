@@ -14,7 +14,7 @@ final class CodexReader {
         /// Calls without a result yet, in order.
         var open: [(id: String, name: String, asksPermission: Bool, asksInput: Bool)] = []
     }
-    private struct Log { var offset: UInt64 = 0; var file: UInt64 = 0; var turn = Turn(); var usage: [Usage] = [] }
+    private struct Log { var offset: UInt64 = 0; var file: UInt64 = 0; var size: UInt64 = 0; var modified: Date?; var turn = Turn(); var usage: [Usage] = [] }
     /// The plan limits, from whichever log recorded them last.
     private(set) var usage: [Usage] = []
     private var logs: [String: Log] = [:]
@@ -79,9 +79,11 @@ final class CodexReader {
         // A log that is gone says nothing any more; what was read from it must not stay on show.
         guard let stamp = Files.stamp(url) else { logs[url.path] = nil; return Turn() }
         let size = stamp.size
-        // Shorter, or another file under the same name: it was rewritten, so it is read afresh.
-        if size < log.offset || (log.file != 0 && log.file != stamp.id) { log = Log() }
-        log.file = stamp.id
+        // Shorter, another file under the same name, or changed without growing (a log only ever grows):
+        // it was rewritten, so it is read afresh.
+        let rewritten = size == log.size && log.modified != nil && log.modified != stamp.modified
+        if size < log.offset || (log.file != 0 && log.file != stamp.id) || rewritten { log = Log() }
+        log.file = stamp.id; log.size = size; log.modified = stamp.modified
         guard size > log.offset else { return log.turn }
         let data: Data
         if log.offset == 0 {
