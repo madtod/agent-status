@@ -6,6 +6,7 @@ It only watches: there is nothing to approve or answer in it, and it runs locall
 ```sh
 sh scripts/check.sh   # checks on made-up sessions
 sh scripts/build.sh   # builds "build/Agent Status.app"
+sh scripts/install.sh # builds, then puts it in Applications and opens it
 ```
 
 Only Apple's Command Line Tools are needed, not Xcode. That is why the code avoids `@State` and other SwiftUI macros.
@@ -35,4 +36,5 @@ Finished sessions stay for an hour. Codex's automatic review sessions are hidden
 These are the tools' private formats, seen working on 29 December 2026 (Claude 2.1.358, Codex 0.180 alpha, Antigravity 2.42).
 An update can change them. Not yet seen live: Claude plan approvals and permission prompts, and Codex `require_escalated` or question prompts waiting for a person.
 
+`scripts/icon.swift` drew `Resources/AppIcon.icns` (run it with an `.iconset` folder name, then `iconutil -c icns`).
 `Checks/dump.swift` prints what the window would show; `Checks/preview.swift` draws it with sample sessions.

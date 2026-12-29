@@ -3,7 +3,8 @@
 set -e
 cd "$(dirname "$0")/.."
 app="build/Agent Status.app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp Resources/AppIcon.icns "$app/Contents/Resources/"
 swiftc -O -parse-as-library -target "$(uname -m)-apple-macos14.0" -o "$app/Contents/MacOS/AgentStatus" Sources/Core/*.swift Sources/App/*.swift
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -11,9 +12,10 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>AgentStatus</string>
 <key>CFBundleIdentifier</key><string>local.agent-status</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleName</key><string>Agent Status</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleShortVersionString</key><string>0.2</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
