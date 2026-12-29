@@ -133,7 +133,7 @@ final class ClaudeReader {
         return nil
     }
 
-    /// Subagents whose own transcript is recent and has not reached its final message.
+    /// Subagents whose own transcript is recent and has not reached its final message or been stopped.
     private func runningSubagents(_ id: String, _ context: Context) -> Int {
         guard let file = transcript(id, context) else { return 0 }
         let folder = file.deletingPathExtension().appendingPathComponent("subagents")
@@ -143,7 +143,10 @@ final class ClaudeReader {
             let last = Files.tail(url, bytes: 1 << 18).reversed().lazy.compactMap(Files.object)
                 .first { $0["type"] as? String == "assistant" || $0["type"] as? String == "user" }
             let message = last?["message"] as? [String: Any]
-            return !(last?["type"] as? String == "assistant" && message?["stop_reason"] as? String == "end_turn")
+            if last?["type"] as? String == "assistant" { return message?["stop_reason"] as? String != "end_turn" }
+            // A stopped one ends with a note instead of a final message.
+            let parts = message?["content"] as? [[String: Any]]
+            return (parts?.first?["text"] as? String)?.hasPrefix("[Request interrupted") != true
         }.count
     }
 }

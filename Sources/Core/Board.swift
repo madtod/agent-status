@@ -37,7 +37,7 @@ final class Board {
                 result.problems[tool] = (error as? ReadError)?.message ?? error.localizedDescription
             }
         }
-        result.usage = codex.usage
+        result.usage = Usage.claude(home: context.home) + codex.usage
         return result
     }
 }

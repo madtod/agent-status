@@ -123,7 +123,8 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
             h.claude(status: "busy"); h.say("user", "hi")
             h.write(".claude/projects/p/c1/subagents/agent-1.jsonl", h.line(["type": "assistant", "message": ["stop_reason": "tool_use"]]))
             h.write(".claude/projects/p/c1/subagents/agent-2.jsonl", h.line(["type": "assistant", "message": ["stop_reason": "end_turn"]]))
-            for n in 1...2 { try! FileManager.default.setAttributes([.modificationDate: h.now.addingTimeInterval(-5)], ofItemAtPath: h.url.appendingPathComponent(".claude/projects/p/c1/subagents/agent-\(n).jsonl").path) }
+            h.write(".claude/projects/p/c1/subagents/agent-3.jsonl", h.line(["type": "user", "message": ["content": [["type": "text", "text": "[Request interrupted by user]"]]]]))
+            for n in 1...3 { try! FileManager.default.setAttributes([.modificationDate: h.now.addingTimeInterval(-5)], ofItemAtPath: h.url.appendingPathComponent(".claude/projects/p/c1/subagents/agent-\(n).jsonl").path) }
         }) { s, _ in s.sessions.first?.subagents == 1 }
     }
 
@@ -188,6 +189,22 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("newest chat's limit wins", { h in for id in ["x1", "x2"] { h.codexChat(id); h.codexTurn(id, reviewer: "user") }; limits(h, 30, ago: 20); limits(h, 10, ago: 90, id: "x2") }) { s, _ in s.usage.map(\.percent) == [30] }
         check("background chat still gives the limit", { $0.codexChat(source: "subagent"); $0.codexTurn(reviewer: "user"); limits($0, 12, ago: 90) }) { s, _ in s.sessions.isEmpty && s.usage.count == 1 }
         check("other allowances are ignored", { $0.codexChat(); $0.codexTurn(reviewer: "user"); limits($0, 99, ago: 90, limit: "codex_other") }) { s, _ in s.usage.isEmpty && s.sessions.count == 1 }
+        func claude(_ h: Home, _ text: String) { h.write("Library/Application Support/Agent Status/claude-limits.json", text) }
+        func saved(_ h: Home, _ five: String = "9") -> String {
+            """
+            {"updatedAt":"\(h.iso(60))","limits":[{"kind":"seven_day","percentUsed":2.5,"resetsAt":"\(h.iso(-400000))"},{"kind":"five_hour","percentUsed":\(five),"resetsAt":"\(h.iso(-7000))"}]}
+            """
+        }
+        check("claude limits, short one first", { claude($0, saved($0)) }) { s, h in
+            s.usage.map(\.name) == ["Claude 5-hour", "Claude weekly"] && s.usage.map(\.percent) == [9, 2.5]
+                && s.usage[0].resets == h.now.addingTimeInterval(7000) && s.usage[0].read == h.now.addingTimeInterval(-60) && s.problems.isEmpty
+        }
+        check("claude limits come before codex", { claude($0, saved($0)); $0.codexChat(); $0.codexTurn(reviewer: "user"); limits($0, 12, ago: 90) }) { s, _ in
+            s.usage.map(\.name) == ["Claude 5-hour", "Claude weekly", "Codex weekly"] && Set(s.usage.map(\.id)).count == 3
+        }
+        check("claude limits over 100 are capped", { claude($0, saved($0, "104")) }) { s, _ in s.usage.first?.percent == 100 }
+        check("half a claude file shows nothing", { claude($0, String(saved($0).prefix(60))) }) { s, _ in s.usage.isEmpty && s.problems.isEmpty }
+        check("claude limit without a reset time is left out", { claude($0, "{\"updatedAt\":\"\($0.iso(5))\",\"limits\":[{\"kind\":\"five_hour\",\"percentUsed\":3}]}") }) { s, _ in s.usage.isEmpty }
         check("limit updates while running", { h in h.codexChat(); h.codexTurn(reviewer: "user"); limits(h, 12, ago: 90); _ = h.read(); limits(h, 13, ago: 50) }) { s, _ in s.usage.map(\.percent) == [13] }
     }
 

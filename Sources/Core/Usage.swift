@@ -21,6 +21,18 @@ struct Usage: Equatable, Identifiable {
     /// The recorded number stops being true once the limit has reset.
     func hasReset(at now: Date) -> Bool { now >= resets }
 
+    /// Reads the small file that the add-on in `claude-mod` writes from inside Claude.
+    static func claude(home: URL) -> [Usage] {
+        guard let saved = Files.json(home.appendingPathComponent("Library/Application Support/Agent Status/claude-limits.json")),
+              let read = date(iso: saved["updatedAt"] as? String), let limits = saved["limits"] as? [[String: Any]] else { return [] }
+        return ["five_hour": 300, "seven_day": 10080].compactMap { kind, minutes in
+            guard let window = limits.first(where: { $0["kind"] as? String == kind }),
+                  let percent = (window["percentUsed"] as? NSNumber)?.doubleValue,
+                  let resets = date(iso: window["resetsAt"] as? String) else { return nil }
+            return Usage(tool: .claude, minutes: minutes, percent: min(100, max(0, percent)), resets: resets, read: read)
+        }.sorted { $0.minutes < $1.minutes }
+    }
+
     /// Reads the `rate_limits` of a Codex log entry.
     static func codex(_ limits: [String: Any], read: Date) -> [Usage] {
         // Other ids are separate allowances, not the plan's own limit.

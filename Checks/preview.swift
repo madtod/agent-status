@@ -17,6 +17,8 @@ import SwiftUI
             s(.antigravity, "Import price list", "sales", .finished, "stopped with an error", 1500, .failed),
             s(.claude, "Try a new layout", "website", .finished, "stopped", 2100, .stopped),
         ], problems: [:], updated: now, usage: [
+            Usage(tool: .claude, minutes: 300, percent: 9, resets: now.addingTimeInterval(9000), read: now.addingTimeInterval(-60)),
+            Usage(tool: .claude, minutes: 10080, percent: 2, resets: now.addingTimeInterval(500000), read: now.addingTimeInterval(-60)),
             Usage(tool: .codex, minutes: 300, percent: 84, resets: now.addingTimeInterval(7000), read: now.addingTimeInterval(-600)),
             Usage(tool: .codex, minutes: 10080, percent: 37, resets: now.addingTimeInterval(400000), read: now.addingTimeInterval(-600)),
         ])

@@ -119,11 +119,17 @@ struct UsageView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Plan limits").font(.subheadline).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
             ForEach(usage) { bar($0) }
-            Text(usage.isEmpty ? "None saved on this Mac yet." : "Claude and Antigravity save no up-to-date figure on this Mac.")
+            Text(missing)
                 .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    private var missing: String {
+        if usage.isEmpty { return "None saved on this Mac yet." }
+        return usage.contains { $0.tool == .claude } ? "Antigravity saves no figure on this Mac."
+            : "Claude and Antigravity save no up-to-date figure on this Mac."
     }
 
     private func bar(_ u: Usage) -> some View {

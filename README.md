@@ -17,9 +17,22 @@ Closing the window leaves both running; quit from the menu bar or with ⌘Q.
 A sound plays when a session starts to need you (Glass) or finishes (Pop), but not when you stop one yourself.
 Turn sounds off with the speaker in the window or **Play Sounds** in the menu bar.
 
-**Plan limits** shows the Codex limit from the `rate_limits` in its newest session log, with the time it was recorded.
-Checked on 29 December 2026: Claude keeps its limits only inside the desktop app's compressed web storage, in a record that also
-holds chat data and was nine hours old, and Antigravity saves none. Neither is shown.
+**Plan limits** shows each limit with the time it was recorded:
+
+- **Codex:** the `rate_limits` in its newest session log.
+- **Claude:** `~/Library/Application Support/Agent Status/claude-limits.json`, written by the small Claude add-on in `claude-mod`.
+  Claude tells the add-on the 5-hour and weekly percentages after a reply. The add-on saves those, the reset times and the time
+  of the reading, and nothing else. Without the add-on there is no Claude bar.
+- **Antigravity:** saves none, checked on 29 December 2026.
+
+To install the add-on for every Claude Code session on this Mac, or remove it (`claude` is Claude Code's command):
+
+```sh
+claude plugin marketplace add "$PWD/claude-mod" && claude plugin install agent-status-limits@agent-status
+claude plugin uninstall agent-status-limits@agent-status && claude plugin marketplace remove agent-status
+```
+
+Claude reads it from this folder, so keep the folder in place. Open sessions pick it up when they restart.
 
 ## Opening a chat
 
@@ -34,7 +47,8 @@ These links are not documented by the tools. A link only opens a chat and never 
 
 ## Rules
 
-- Never write to another tool's files, change its settings or add hooks to it.
+- The app never writes to another tool's files, changes its settings or adds hooks to it. The optional `claude-mod` is the one
+  thing that runs inside another tool, and it writes only the file named above.
 - Never go online. Never read `auth.json`, `*.key` files or tokens.
 - Message text may be checked for a closing question mark. It is never shown, kept or logged.
 - One tool failing must not hide the others.
