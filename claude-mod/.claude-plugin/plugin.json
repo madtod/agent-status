@@ -1,1 +1,1 @@
-{ "name": "agent-status-limits", "version": "0.1.0", "description": "Saves the 5-hour and weekly plan limits to a small file for Agent Status." }
+{ "name": "agent-status-limits", "version": "0.1.0", "license": "MIT", "description": "Saves the 5-hour and weekly plan limits to a small file for Agent Status." }

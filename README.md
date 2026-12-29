@@ -4,6 +4,9 @@ A small Mac window that lists your Claude, Codex and Antigravity sessions as **N
 with recent ChatGPT chats and how much of your Claude and Codex plan limits is used.
 It only watches: clicking a session opens its chat, and there is nothing to approve or answer in the app itself.
 
+This is a personal project, shared as it is, with no promise of support or updates. It is not made or endorsed by Anthropic,
+OpenAI or Google. It relies on file formats and links those tools do not document, so one of their updates can break it.
+
 ## What you need
 
 - A Mac with macOS 14 or later. Built and used on Apple silicon; Intel has not been tried.
@@ -13,8 +16,8 @@ It only watches: clicking a session opens its chat, and there is nothing to appr
 
 ## Install
 
-1. **Download it.** The repository is private, so ask its owner to invite your GitHub account. Then sign in on GitHub and choose
-   **Code → Download ZIP**, or use `git clone https://github.com/madtod/agent-status.git`.
+1. **Download it.** On [the repository page](https://github.com/madtod/agent-status) choose **Code → Download ZIP** and open the
+   file, or use `git clone https://github.com/madtod/agent-status.git`.
 2. **Put the folder somewhere permanent**, not in Downloads. The Claude add-on is read from it.
 3. **Open Terminal in that folder:** type `cd `, drag the folder into the Terminal window and press Return.
 4. **Install the app:**
@@ -23,7 +26,7 @@ It only watches: clicking a session opens its chat, and there is nothing to appr
    sh scripts/install.sh
    ```
 
-   This builds it on your Mac, puts it in Applications and opens it. Send colleagues this repository, not the finished app:
+   This builds it on your Mac, puts it in Applications and opens it. To share it, send people this page, not the finished app:
    it is not signed with an Apple developer account, so macOS is likely to block a copy that was downloaded.
 5. **Add the Claude limit bars** (optional, see below):
 
@@ -92,6 +95,10 @@ Get the new version into the same folder (`git pull`, or download the ZIP again 
 
 Everything stays on your Mac. The app reads the tools' own local files, never goes online and never reads sign-in files or tokens.
 It checks whether a last message ends with a question mark, but never shows, keeps or logs message text.
+
+## Licence
+
+[MIT](LICENSE)
 
 ---
 

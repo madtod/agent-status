@@ -38,7 +38,7 @@ final class Home {
 
     // Claude
     func claude(_ id: String = "c1", status: String, waitingFor: String? = nil, changed: Double = 60, pid: Int = 10, prompted: Bool = true) {
-        var o: [String: Any] = ["pid": pid, "sessionId": id, "cwd": "/u/CursorDev/shop-sales/repo", "name": "Fix totals", "status": status, "statusUpdatedAt": ms(changed)]
+        var o: [String: Any] = ["pid": pid, "sessionId": id, "cwd": "/u/Projects/recipe-app/repo", "name": "Fix totals", "status": status, "statusUpdatedAt": ms(changed)]
         if prompted { o["promptedAt"] = ms(300) }
         if let waitingFor { o["waitingFor"] = waitingFor }
         write(".claude/sessions/\(pid)-\(id).json", line(o))
@@ -52,7 +52,7 @@ final class Home {
         sql(".codex/state_5.sqlite", """
             create table if not exists threads(id text, name text, title text, cwd text, rollout_path text, updated_at_ms integer, archived integer, thread_source text);
             create table if not exists thread_spawn_edges(parent_thread_id text, child_thread_id text, status text);
-            insert into threads values('\(id)','Add filter','long first message','/u/CursorDev/shop-inventory/worktrees/filter','\(path)',\(ms(30)),\(archived),'\(source)');
+            insert into threads values('\(id)','Add filter','long first message','/u/Projects/photo-tool/worktrees/filter','\(path)',\(ms(30)),\(archived),'\(source)');
             """)
     }
     func log(_ type: String, _ payload: [String: Any], ago: Double = 100, id: String = "x1") {
@@ -68,7 +68,7 @@ final class Home {
         sql(".gemini/\(folder)/conversation_summaries.db", """
             create table if not exists conversation_summaries(conversation_id text, title text, workspace_uris text, status text, last_modified_time text, last_user_input_time text, parent_conversation_id text, nesting_depth integer, killed integer);
             delete from conversation_summaries where conversation_id='\(id)';
-            insert into conversation_summaries values('\(id)','Booking form','["file:///u/My%20Apps/showroom"]','CASCADE_RUN_STATUS_\(status)','\(at)','\(at)','\(parent)',\(depth),0);
+            insert into conversation_summaries values('\(id)','Trip form','["file:///u/My%20Projects/travel-map"]','CASCADE_RUN_STATUS_\(status)','\(at)','\(at)','\(parent)',\(depth),0);
             """)
         sql(".gemini/\(folder)/conversations/\(id).db", "create table if not exists steps(idx integer, status integer); delete from steps; insert into steps values(0,3),(1,\(step));")
     }
@@ -92,7 +92,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
     static func text() {
         for q in ["Shall I start?", "Done.\n\n**Want me to commit?**", "Ready? \n", "Go ahead (yes?)", "Продължавам ли?"] { expect("question: \(q)", endsWithQuestion(q)) }
         for q in ["Done.", "Why? Because it was late.", "", "Is it ok? Yes.\n"] { expect("not a question: \(q)", !endsWithQuestion(q)) }
-        expect("project", projectName("/u/CursorDev/shop-sales/repo") == "shop-sales" && projectName("/u/shop-sales/worktrees/a") == "shop-sales" && projectName("/u/app/.claude/worktrees/a") == "app" && projectName(nil) == "no folder" && projectName("/u/Documents/Codex/2026-12-28/run-this") == "no project")
+        expect("project", projectName("/u/Projects/recipe-app/repo") == "recipe-app" && projectName("/u/recipe-app/worktrees/a") == "recipe-app" && projectName("/u/app/.claude/worktrees/a") == "app" && projectName(nil) == "no folder" && projectName("/u/Documents/Codex/2026-12-28/run-this") == "no project")
         expect("title", shortTitle("  First line\nsecond") == "First line" && shortTitle("") == "Untitled session" && shortTitle(String(repeating: "a", count: 200)).count == 90)
         expect("activity", activity("Bash") == "running a command" && activity("exec_command") == "running a command" && activity("Edit") == "editing files" && activity("Read") == "reading files" && activity(nil) == "thinking")
         expect("nine-digit time", date(iso: "2026-12-28 22:38:50.801398123+00:00") == date(iso: "2026-12-28T22:38:50Z") && date(iso: "junk") == nil)
@@ -100,7 +100,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
 
     static func claude() {
         check("claude working", { $0.claude(status: "busy"); $0.say("user", "hi"); $0.say("assistant", [["type": "tool_use", "name": "Bash"]]) }) { s, h in
-            only(s, .working, "running a command") && s.sessions[0].project == "shop-sales" && s.sessions[0].since == h.now.addingTimeInterval(-300) }
+            only(s, .working, "running a command") && s.sessions[0].project == "recipe-app" && s.sessions[0].since == h.now.addingTimeInterval(-300) }
         check("claude thinking after a step", { $0.claude(status: "busy"); $0.say("assistant", [["type": "tool_use", "name": "Bash"]]); $0.say("user", [["type": "tool_result"]]) }) { s, _ in only(s, .working, "thinking") }
         check("claude question card", { $0.claude(status: "waiting", waitingFor: "input needed", changed: 45) }) { s, h in
             only(s, .needsYou, "waiting for your answer") && s.sessions[0].since == h.now.addingTimeInterval(-45) }
@@ -130,7 +130,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
 
     static func codex() {
         let ask: [String: Any] = ["type": "custom_tool_call", "call_id": "1", "name": "exec", "input": "await tools.permissions__request_permissions({})"]
-        check("codex you approve", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("response_item", ask) }) { s, _ in only(s, .needsYou, "waiting for approval") && s.sessions[0].project == "shop-inventory" && s.sessions[0].title == "Add filter" }
+        check("codex you approve", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("response_item", ask) }) { s, _ in only(s, .needsYou, "waiting for approval") && s.sessions[0].project == "photo-tool" && s.sessions[0].title == "Add filter" }
         check("codex automatic reviewer", { $0.codexChat(); $0.codexTurn(reviewer: "auto_review"); $0.log("response_item", ask) }) { s, _ in only(s, .working, "running a command") }
         check("codex answered", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("response_item", ask); $0.log("response_item", ["type": "custom_tool_call_output", "call_id": "1"]) }) { s, _ in only(s, .working, "thinking") }
         check("codex done", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.log("event_msg", ["type": "task_complete", "last_agent_message": "Done."]) }) { s, _ in only(s, .finished, "done") }
@@ -154,7 +154,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
     }
 
     static func antigravity() {
-        check("antigravity waiting", { $0.anti(status: "RUNNING", step: 9) }) { s, h in only(s, .needsYou, "waiting for approval") && s.sessions[0].project == "showroom" && s.sessions[0].since == h.now.addingTimeInterval(-120) }
+        check("antigravity waiting", { $0.anti(status: "RUNNING", step: 9) }) { s, h in only(s, .needsYou, "waiting for approval") && s.sessions[0].project == "travel-map" && s.sessions[0].since == h.now.addingTimeInterval(-120) }
         check("antigravity working", { $0.anti(status: "RUNNING", step: 8); $0.antiSay(["type": "PLANNER_RESPONSE", "tool_calls": [["name": "run_command"]]]) }) { s, _ in only(s, .working, "running a command") }
         check("antigravity done", { $0.anti(status: "IDLE", step: 3); $0.antiSay(["type": "PLANNER_RESPONSE", "content": "Done."]) }) { s, _ in only(s, .finished, "done") }
         check("antigravity asked in chat", { $0.anti(status: "IDLE", step: 3); $0.antiSay(["type": "PLANNER_RESPONSE", "content": "Shall I?"]) }) { s, _ in only(s, .needsYou, "asked you a question") }

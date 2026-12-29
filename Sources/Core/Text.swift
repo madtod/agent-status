@@ -15,7 +15,7 @@ func shortTitle(_ text: String?) -> String {
     return clean.count > 90 ? String(clean.prefix(89)) + "…" : clean
 }
 
-/// Folder name people recognise: `sales/repo` and `sales/worktrees/fix-x` both read as `sales`.
+/// Folder name people recognise: `recipes/repo` and `recipes/worktrees/fix-x` both read as `recipes`.
 func projectName(_ path: String?) -> String {
     guard let path, !path.isEmpty else { return "no folder" }
     // Codex makes a dated folder of its own for chats started without a project.

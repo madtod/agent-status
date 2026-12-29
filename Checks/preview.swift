@@ -8,13 +8,13 @@ import SwiftUI
             Session(tool: t, key: title, title: title, project: p, group: g, outcome: o, detail: d, since: now.addingTimeInterval(-ago), subagents: n, target: t == .antigravity ? .app("x") : .codex("x"))
         }
         let full = Snapshot(sessions: [
-            s(.antigravity, "Update booking form", "showroom", .needsYou, "waiting for approval", 125),
+            s(.antigravity, "Update trip form", "travel-map", .needsYou, "waiting for approval", 125),
             s(.claude, "Tidy release notes", "docs", .needsYou, "asked you a question", 7300),
-            s(.claude, "Fix invoice totals", "sales", .working, "running a command", 760, .done, 2),
-            s(.codex, "Add stock filter with a very long title that cannot possibly fit in the window", "inventory", .working, "editing files", 3905),
+            s(.claude, "Fix unit totals", "recipes", .working, "running a command", 760, .done, 2),
+            s(.codex, "Add date filter with a very long title that cannot possibly fit in the window", "photos", .working, "editing files", 3905),
             s(.chatgpt, "Create review site", "online chat", .unknown, "last change seen", 240),
-            s(.codex, "Review calendar sync", "assembly", .finished, "done", 900),
-            s(.antigravity, "Import price list", "sales", .finished, "stopped with an error", 1500, .failed),
+            s(.codex, "Review calendar sync", "weather", .finished, "done", 900),
+            s(.antigravity, "Import ingredient list", "recipes", .finished, "stopped with an error", 1500, .failed),
             s(.claude, "Try a new layout", "website", .finished, "stopped", 2100, .stopped),
         ], problems: [:], updated: now, usage: [
             Usage(tool: .claude, minutes: 300, percent: 9, resets: now.addingTimeInterval(9000), read: now.addingTimeInterval(-60)),
@@ -32,7 +32,7 @@ import SwiftUI
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: look)
             let monitor = Monitor(snapshot: snapshot)
-            if name == "dark" { monitor.hovered = "Claude:Fix invoice totals" }
+            if name == "dark" { monitor.hovered = "Claude:Fix unit totals" }
             let view = NSHostingView(rootView: StatusView(monitor: monitor))
             window.contentView = view
             view.frame = NSRect(origin: .zero, size: size)
