@@ -1,10 +1,11 @@
 import Foundation
 
 enum Tool: String, CaseIterable {
-    case claude = "Claude", codex = "Codex", antigravity = "Antigravity"
+    case claude = "Claude", codex = "Codex", antigravity = "Antigravity", chatgpt = "ChatGPT"
 }
 
-enum Group: Int { case needsYou, working, finished }
+/// `unknown`: the tool does not record whether the session is working.
+enum Group: Int { case needsYou, working, unknown, finished }
 
 enum Outcome { case done, stopped, failed }
 
@@ -17,7 +18,7 @@ struct Session: Identifiable, Equatable {
     var outcome: Outcome = .done
     /// What it is doing, waiting for, or how it ended. Never message text.
     var detail: String
-    /// Needs you: waiting since. Working: turn started. Finished: ended.
+    /// Needs you: waiting since. Working: turn started. Finished: ended. Unknown: last changed.
     var since: Date
     var subagents = 0
     var id: String { tool.rawValue + ":" + key }

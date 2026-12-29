@@ -12,6 +12,7 @@ import SwiftUI
             s(.claude, "Tidy release notes", "docs", .needsYou, "asked you a question", 7300),
             s(.claude, "Fix invoice totals", "sales", .working, "running a command", 760, .done, 2),
             s(.codex, "Add stock filter with a very long title that cannot possibly fit in the window", "inventory", .working, "editing files", 3905),
+            s(.chatgpt, "Create review site", "online chat", .unknown, "last change seen", 240),
             s(.codex, "Review calendar sync", "assembly", .finished, "done", 900),
             s(.antigravity, "Import price list", "sales", .finished, "stopped with an error", 1500, .failed),
             s(.claude, "Try a new layout", "website", .finished, "stopped", 2100, .stopped),

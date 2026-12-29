@@ -84,7 +84,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
 
 @main struct Checks {
     static func main() {
-        text(); claude(); codex(); antigravity(); together()
+        text(); claude(); codex(); antigravity(); chatgpt(); together()
         print(failures == 0 ? "PASS: \(passed) checks" : "\(failures) of \(passed + failures) checks failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -161,6 +161,18 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("antigravity closed mid-turn", { $0.anti(status: "RUNNING", step: 9); $0.processes[30] = nil }) { s, _ in only(s, .finished, "stopped") }
         check("antigravity editor folder", { $0.anti(status: "RUNNING", step: 9, folder: "antigravity-ide") }) { s, _ in only(s, .needsYou, "waiting for approval") }
         check("antigravity subagent", { $0.anti(status: "RUNNING", step: 8); $0.anti(status: "RUNNING", step: 8, id: "a2", parent: "a1", depth: 1) }) { s, _ in s.sessions.count == 1 && s.sessions[0].subagents == 1 }
+    }
+
+    static func chatgpt() {
+        func list(_ h: Home, _ ago: Double, kind: String = "chatgpt") {
+            h.sql(".codex/sqlite/codex.db", """
+                create table if not exists local_thread_catalog(thread_id text, display_title text, source_updated_at real, source_kind text, missing_candidate integer);
+                insert into local_thread_catalog values('g\(Int(ago))','Review site',\(h.now.timeIntervalSince1970 - ago),'\(kind)',0);
+                """)
+        }
+        check("chatgpt chat has no status", { list($0, 240) }) { s, h in only(s, .unknown, "last change seen") && s.sessions[0].since == h.now.addingTimeInterval(-240) }
+        check("chatgpt old or local chats stay out", { list($0, 4000); list($0, 100, kind: "vscode") }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
+        check("broken chatgpt list keeps codex", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.write(".codex/sqlite/codex.db", "not a database, but long enough to look like a file") }) { s, _ in s.sessions.count == 1 && s.sessions[0].tool == .codex && s.problems.keys.contains(.chatgpt) }
     }
 
     static func together() {

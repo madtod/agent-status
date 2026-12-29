@@ -25,7 +25,11 @@ Only Apple's Command Line Tools are needed, not Xcode. That is why the code avoi
 | Codex | `threads` in `~/.codex/state_N.sqlite` | `task_started` / `task_complete` / `turn_aborted` in the chat's log | open permission call while `approvals_reviewer` is `user`, or an open `request_user_input` |
 | Antigravity | `conversation_summaries.db` | `status` is `…RUNNING` / `…IDLE` | a step with status 9 in `conversations/<id>.db` |
 
-In all three, a finished turn whose last message ends with a question also counts as **Needs you**, for up to a day.
+ChatGPT chats run on ChatGPT's servers, also when opened in the same app as Codex. Only their title and last change are
+stored locally (`local_thread_catalog` in `~/.codex/sqlite/codex.db`), so they are listed under **Online chats** without a status.
+Checked on 29 December 2026: `active_chat_turns` in that database was empty, and the app's log called a chat `idle` while it kept growing.
+
+In the other three, a finished turn whose last message ends with a question also counts as **Needs you**, for up to a day.
 Finished sessions stay for an hour. Codex's automatic review sessions are hidden.
 
 These are the tools' private formats, seen working on 29 December 2026 (Claude 2.1.358, Codex 0.180 alpha, Antigravity 2.42).

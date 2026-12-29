@@ -7,7 +7,7 @@ import Foundation
             let start = Date()
             let s = board.read(Context(home: FileManager.default.homeDirectoryForCurrentUser, now: Date(), processes: runningProcesses()))
             if pass == 1 {
-                for g in [Group.needsYou, .working, .finished] { for r in s.rows(g) {
+                for g in [Group.needsYou, .working, .unknown, .finished] { for r in s.rows(g) {
                     print(g, "|", r.tool.rawValue, "|", titles ? r.title : String(r.key.prefix(8)), "|", r.project, "|", r.detail, "|", r.subagents, "|", Int(-r.since.timeIntervalSinceNow), "s")
                 } }
                 print("problems:", s.problems)

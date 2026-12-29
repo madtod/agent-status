@@ -17,12 +17,13 @@ struct StatusView: View {
         if s.updated == nil {
             message("Reading sessions…", nil)
         } else if s.sessions.isEmpty {
-            message("Nothing running", "Sessions from Claude, Codex and Antigravity appear here while they work.")
+            message("No recent sessions", "Claude, Codex and Antigravity sessions on this Mac appear here, along with recent ChatGPT chats.")
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     section("Needs you", s.rows(.needsYou), highlighted: true)
                     section("Working", s.rows(.working))
+                    section("Online chats", s.rows(.unknown), note: "No live status")
                     section("Finished", s.rows(.finished), note: "Last hour")
                 }
             }
@@ -112,6 +113,7 @@ struct SessionRow: View {
         switch row.group {
         case .needsYou: return "exclamationmark.circle.fill"
         case .working: return "circle.fill"
+        case .unknown: return "cloud"
         case .finished: return row.outcome == .done ? "checkmark" : row.outcome == .failed ? "xmark" : "stop.fill"
         }
     }
@@ -120,6 +122,7 @@ struct SessionRow: View {
         switch row.group {
         case .needsYou: return .orange
         case .working: return .blue
+        case .unknown: return .secondary
         case .finished: return row.outcome == .done ? .green : row.outcome == .failed ? .red : .secondary
         }
     }
@@ -127,7 +130,7 @@ struct SessionRow: View {
     private func time(at now: Date) -> String {
         let seconds = max(0, Int(now.timeIntervalSince(row.since)))
         switch row.group {
-        case .finished: return seconds < 60 ? "just now" : "\(seconds / 60) min ago"
+        case .finished, .unknown: return seconds < 60 ? "just now" : "\(seconds / 60) min ago"
         case .needsYou: return seconds < 60 ? "\(seconds) s" : seconds < 3600 ? "\(seconds / 60) min" : "\(seconds / 3600) h"
         case .working:
             let clock = String(format: "%d:%02d", seconds / 60 % 60, seconds % 60)
