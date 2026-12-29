@@ -12,7 +12,7 @@ final class Home {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     var processes: [Int32: String] = [
         10: "/x/claude.app/Contents/MacOS/claude", 20: "/Applications/ChatGPT.app/Contents/Resources/codex",
-        30: "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+        30: "/Applications/Antigravity.app/Contents/MacOS/Antigravity", 40: "/u/.grok/agent-host-daemon/grok-agents",
     ]
     let board = Board()
     deinit { try? FileManager.default.removeItem(at: url) }
@@ -73,6 +73,24 @@ final class Home {
         sql(".gemini/\(folder)/conversations/\(id).db", "create table if not exists steps(idx integer, status integer); delete from steps; insert into steps values(0,3),(1,\(step));")
     }
     func antiSay(_ o: [String: Any], id: String = "a1") { write(".gemini/antigravity/brain/\(id)/.system_generated/logs/transcript.jsonl", line(o), append: true) }
+    // Cursor
+    var turns: [String: Any] = [:]
+    func cursor(_ id: String = "k1", updated: Double = 60, archived: Bool = false) {
+        write(".grok/agent-host-daemon/sessions/\(id)/meta.json", line(["sessionId": id, "title": "Trip map", "updatedAtMs": ms(updated), "isArchived": archived, "workspacePaths": ["/u/Projects/travel-map"]]))
+    }
+    func cursorTurn(_ id: String = "k1", _ more: [String: Any] = [:]) {
+        turns[id] = ["turnId": "t-" + id, "seenAtMs": ms(90), "daemonPid": 40, "authId": "SECRET", "prompts": [["text": "SECRET"]]].merging(more) { $1 }
+        cursorTurns()
+    }
+    func cursorTurns() { write("Library/Application Support/Cursor/molten/interrupted-turns.json", line(turns)) }
+    func beat(active: Int, ago: Double = 1) { write(".grok/agent-host-daemon/lifecycle/heartbeat.json", line(["activeTurns": active, "wallMs": ms(ago)])) }
+    func cursorSay(_ role: String, _ parts: [[String: Any]], id: String = "k1") {
+        let text = "{\"role\":\"\(role)\",\"content\":" + String(data: try! JSONSerialization.data(withJSONObject: parts), encoding: .utf8)! + "}"
+        sql(".grok/agent-host-daemon/sessions/\(id)/session.sqlite", """
+            create table if not exists cursorDiskKV(key text unique, value blob);
+            insert into cursorDiskKV values('agentKv:blob:' || hex(randomblob(8)), cast('\(text.replacingOccurrences(of: "'", with: "''"))' as blob));
+            """)
+    }
 }
 
 func check(_ name: String, _ build: (Home) -> Void, _ test: (Snapshot, Home) -> Bool) {
@@ -84,7 +102,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
 
 @main struct Checks {
     static func main() {
-        text(); claude(); codex(); antigravity(); chatgpt(); usage(); alerts(); targets(); together()
+        text(); claude(); codex(); antigravity(); cursor(); chatgpt(); usage(); alerts(); targets(); together()
         print(failures == 0 ? "PASS: \(passed) checks" : "\(failures) of \(passed + failures) checks failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -164,6 +182,29 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("antigravity subagent", { $0.anti(status: "RUNNING", step: 8); $0.anti(status: "RUNNING", step: 8, id: "a2", parent: "a1", depth: 1) }) { s, _ in s.sessions.count == 1 && s.sessions[0].subagents == 1 }
     }
 
+    static func cursor() {
+        let call: [[String: Any]] = [["type": "text", "text": "Shall I look?"], ["type": "tool-call", "toolName": "Shell"]]
+        func said(_ text: String) -> [[String: Any]] { [["type": "reasoning", "text": "x?"], ["type": "text", "text": text]] }
+        check("cursor working", { $0.cursor(); $0.cursorTurn(); $0.beat(active: 1) }) { s, h in only(s, .working, "working") && s.sessions[0].title == "Trip map" && s.sessions[0].project == "travel-map" && s.sessions[0].since == h.now.addingTimeInterval(-90) }
+        check("cursor waiting for approval", { $0.cursor(); $0.cursorTurn("k1", ["awaiting": "approval"]); $0.cursorSay("assistant", call) }) { s, h in only(s, .needsYou, "waiting for approval") && s.sessions[0].since == h.now.addingTimeInterval(-60) }
+        check("cursor asked a question", { $0.cursor(); $0.cursorTurn("k1", ["awaiting": "input"]) }) { s, _ in only(s, .needsYou, "asked you a question") }
+        check("cursor prompt and account stay out", { $0.cursor(); $0.cursorTurn("k1", ["awaiting": "input"]) }) { s, _ in s.sessions.count == 1 && !"\(s)".contains("SECRET") }
+        check("cursor done", { $0.cursor(); $0.cursorTurns(); $0.cursorSay("assistant", said("Done.")) }) { s, _ in only(s, .finished, "done") }
+        check("cursor asked in chat", { $0.cursor(); $0.cursorTurns(); $0.cursorSay("assistant", said("Shall I?")) }) { s, _ in only(s, .needsYou, "asked you a question") }
+        check("cursor stopped by the person", { $0.cursor(); $0.turns["k1"] = ["turnStoppedAtMs": $0.ms(60)]; $0.cursorTurns(); $0.cursorSay("assistant", said("Half")) }) { s, _ in only(s, .finished, "stopped") }
+        check("cursor cut off mid-command", { $0.cursor(); $0.cursorTurns(); $0.cursorSay("assistant", call) }) { s, _ in only(s, .finished, "stopped") }
+        check("cursor service gone", { $0.cursor(); $0.cursorTurn("k1", ["awaiting": "approval"]); $0.processes[40] = nil }) { s, _ in only(s, .finished, "stopped") }
+        check("cursor service idle", { $0.cursor(); $0.cursorTurn(); $0.beat(active: 0) }) { s, _ in only(s, .finished, "stopped") }
+        check("cursor turn newer than the heartbeat", { $0.cursor(); $0.cursorTurn("k1", ["seenAtMs": $0.ms(1)]); $0.beat(active: 0, ago: 2) }) { s, _ in s.sessions.first?.group == .working }
+        check("cursor subagent", { $0.cursor(); $0.cursor("task-1"); $0.cursorTurn(); $0.cursorTurn("task-1", ["parentSessionId": "k1"]) }) { s, _ in s.sessions.count == 1 && s.sessions[0].subagents == 1 }
+        check("cursor old and archived chats stay out", { $0.cursor(updated: 4000); $0.cursor("k2", archived: true); $0.cursorSay("assistant", said("Done.")); $0.cursorSay("assistant", said("Done."), id: "k2") }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
+        check("cursor unreadable list is reported", { $0.claude(status: "busy"); $0.cursor(); $0.write("Library/Application Support/Cursor/molten/interrupted-turns.json", "{") }) { s, _ in s.sessions.count == 1 && s.problems.keys.contains(.cursor) }
+        check("cursor link", { $0.cursor(); $0.cursorTurn() }) { s, _ in s.sessions.first?.target == .link(URL(string: "cursor://anysphere.cursor-deeplink/agent?id=k1")!, app: "com.todesktop.230313mzl4w4u92") }
+        expect("cursor odd id gives no link", Target.cursor("a&prompt=hi") == nil)
+        let h = Home(); h.cursor(); h.cursorTurn(); _ = h.read()
+        h.cursorTurn("k1", ["seenAtMs": h.ms(5)]); expect("cursor keeps the start time", h.read().sessions.first?.since == h.now.addingTimeInterval(-90))
+        h.turns = [:]; h.cursorTurns(); h.cursorSay("assistant", said("Done.")); expect("cursor turn ends", only(h.read(), .finished, "done"))
+    }
     static func chatgpt() {
         func list(_ h: Home, _ ago: Double, kind: String = "chatgpt") {
             h.sql(".codex/sqlite/codex.db", """

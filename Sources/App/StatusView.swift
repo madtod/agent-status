@@ -21,7 +21,7 @@ struct StatusView: View {
         if s.updated == nil {
             message("Reading sessions…", nil)
         } else if s.sessions.isEmpty {
-            message("No recent sessions", "Claude, Codex and Antigravity sessions on this Mac appear here, along with recent ChatGPT chats.")
+            message("No recent sessions", "Claude, Codex, Antigravity and Cursor sessions on this Mac appear here, along with recent ChatGPT chats.")
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -128,8 +128,8 @@ struct UsageView: View {
 
     private var missing: String {
         if usage.isEmpty { return "None saved on this Mac yet." }
-        return usage.contains { $0.tool == .claude } ? "Antigravity saves no figure on this Mac."
-            : "Claude and Antigravity save no up-to-date figure on this Mac."
+        return usage.contains { $0.tool == .claude } ? "Antigravity and Cursor save no figure on this Mac."
+            : "Claude, Antigravity and Cursor save no up-to-date figure."
     }
 
     private func bar(_ u: Usage) -> some View {

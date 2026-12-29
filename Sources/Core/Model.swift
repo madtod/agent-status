@@ -1,7 +1,7 @@
 import Foundation
 
 enum Tool: String, CaseIterable {
-    case claude = "Claude", codex = "Codex", antigravity = "Antigravity", chatgpt = "ChatGPT"
+    case claude = "Claude", codex = "Codex", antigravity = "Antigravity", cursor = "Cursor", chatgpt = "ChatGPT"
 }
 
 /// `unknown`: the tool does not record whether the session is working.

@@ -11,6 +11,8 @@ enum Target: Equatable {
     static func codex(_ id: String) -> Target? { link("codex://threads/", id, app: "com.openai.codex") }
     static func chatgpt(_ id: String) -> Target? { link("https://chatgpt.com/c/", id, app: "com.openai.codex") }
 
+    static func cursor(_ id: String) -> Target? { link("cursor://anysphere.cursor-deeplink/agent?id=", id, app: "com.todesktop.230313mzl4w4u92") }
+
     /// Ids come from other tools' files, so anything but a plain id gives no link.
     private static func link(_ start: String, _ id: String?, app: String) -> Target? {
         guard let id, !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }),

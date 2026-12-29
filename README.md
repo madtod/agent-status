@@ -1,17 +1,18 @@
 # Agent Status
 
-A small Mac window that lists your Claude, Codex and Antigravity sessions as **Needs you**, **Working** or **Finished**,
+A small Mac window that lists your Claude, Codex, Antigravity and Cursor sessions as **Needs you**, **Working** or **Finished**,
 with recent ChatGPT chats and how much of your Claude and Codex plan limits is used.
 It only watches: clicking a session opens its chat, and there is nothing to approve or answer in the app itself.
 
 This is a personal project, shared as it is, with no promise of support or updates. It is not made or endorsed by Anthropic,
-OpenAI or Google. It relies on file formats and links those tools do not document, so one of their updates can break it.
+OpenAI, Google or Cursor. It relies on file formats and links those tools do not document, so one of their updates can break it.
 
 ## What you need
 
 - A Mac with macOS 14 or later. Built and used on Apple silicon; Intel has not been tried.
 - Apple's free Command Line Tools. If you don't have them, run `xcode-select --install` in Terminal.
-- At least one of Claude (the desktop app's Code tab or Claude Code in a terminal), Codex in the ChatGPT app, or Antigravity.
+- At least one of Claude (the desktop app's Code tab or Claude Code in a terminal), Codex in the ChatGPT app,
+  Antigravity, or Cursor (its agents window only; chats in the editor window and cloud agents are not listed).
   Tools you don't have are simply not listed.
 
 ## Install
@@ -54,7 +55,7 @@ To have it open by itself, add Agent Status in System Settings → General → L
 |---|---|
 | Codex | Its newest session log. Appears by itself once Codex has been used. |
 | Claude | The add-on in `claude-mod`. Needs a paid Claude plan; there are no plan limits with API billing. |
-| Antigravity | No bar: it saves no figure. |
+| Antigravity, Cursor | No bar: they save no figure. |
 
 Each bar shows when its figure was recorded.
 
@@ -95,6 +96,7 @@ Get the new version into the same folder (`git pull`, or download the ZIP again 
 
 Everything stays on your Mac. The app reads the tools' own local files, never goes online and never reads sign-in files or tokens.
 It checks whether a last message ends with a question mark, but never shows, keeps or logs message text.
+Cursor's list of running chats also holds your prompts and an account id; the app uses neither.
 
 ## Licence
 
@@ -112,6 +114,7 @@ The rest is for changing the app.
 | Codex | `codex://threads/<id>` |
 | ChatGPT | `https://chatgpt.com/c/<id>`, handed to the ChatGPT app |
 | Antigravity | only the app, as it has no link to a conversation |
+| Cursor | `cursor://anysphere.cursor-deeplink/agent?id=<id>` |
 
 These links are not documented by the tools. A link only opens a chat and never carries a prompt.
 
@@ -130,16 +133,21 @@ These links are not documented by the tools. A link only opens a chat and never 
 | Claude | `~/.claude/sessions/*.json`, plus the app's session records | `status` is `busy` / `idle` | `status` is `waiting` |
 | Codex | `threads` in `~/.codex/state_N.sqlite` | `task_started` / `task_complete` / `turn_aborted` in the chat's log | open permission call while `approvals_reviewer` is `user`, or an open `request_user_input` |
 | Antigravity | `conversation_summaries.db` | `status` is `…RUNNING` / `…IDLE` | a step with status 9 in `conversations/<id>.db` |
+| Cursor | `~/.grok/agent-host-daemon/sessions/<id>/meta.json` | the chat has an entry in `interrupted-turns.json` / the entry is gone | that entry has `awaiting`: `approval` or `input` |
+
+Cursor's `interrupted-turns.json` is in `~/Library/Application Support/Cursor/molten`. An entry left behind by a crash is ignored when Cursor's
+agent service is gone or its `heartbeat.json` says that nothing is running.
 
 ChatGPT chats run on ChatGPT's servers, also when opened in the same app as Codex. Only their title and last change are
 stored locally (`local_thread_catalog` in `~/.codex/sqlite/codex.db`), so they are listed under **Online chats** without a status.
 Checked on 29 December 2026: `active_chat_turns` in that database was empty, and the app's log called a chat `idle` while it kept growing.
 
-In the other three, a finished turn whose last message ends with a question also counts as **Needs you**, for up to a day.
+In the other four, a finished turn whose last message ends with a question also counts as **Needs you**, for up to a day.
 Finished sessions stay for an hour. Codex's automatic review sessions are hidden.
 
-These are the tools' private formats, seen working on 29 December 2026 (Claude 2.1.358, Codex 0.180 alpha, Antigravity 2.42).
-An update can change them. Not yet seen live: Claude plan approvals and permission prompts, and Codex `require_escalated` or question prompts waiting for a person.
+These are the tools' private formats, seen working on 29 December 2026 (Claude 2.1.358, Codex 0.180 alpha, Antigravity 2.42, Cursor 3.32).
+An update can change them. Not yet seen live: Claude plan approvals and permission prompts, and Codex `require_escalated` or question prompts waiting for a person,
+and a Cursor chat that failed; it would probably be listed as stopped.
 
 ## Building and checking
 
