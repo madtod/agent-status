@@ -12,12 +12,18 @@ final class CodexReader {
         /// Calls without a result yet, in order.
         var open: [(id: String, name: String, asksPermission: Bool, asksInput: Bool)] = []
     }
-    private struct Log { var offset: UInt64 = 0; var turn = Turn() }
+    private struct Log { var offset: UInt64 = 0; var turn = Turn(); var usage: [Usage] = [] }
+    /// The plan limits, from whichever log recorded them last.
+    private(set) var usage: [Usage] = []
     private var logs: [String: Log] = [:]
 
     func read(_ context: Context) throws -> [Session] {
         let home = context.path(".codex")
         guard Files.exists(home), let state = Files.newestVersion(in: home, prefix: "state_") else { return [] }
+        // Any recent chat will do, also background ones: the limits are the account's.
+        for log in try Database.query(state, "select rollout_path from threads order by updated_at_ms desc limit 3", []) {
+            if let path = log["rollout_path"] as? String { _ = follow(URL(fileURLWithPath: path)) }
+        }
         let since = String(Int((context.now.timeIntervalSince1970 - Limits.question) * 1000))
         let chats = try Database.query(state, """
             select id, name, title, cwd, rollout_path, updated_at_ms from threads
@@ -90,10 +96,22 @@ final class CodexReader {
         }
         // Keep a half-written last line for next time.
         guard let last = data.lastIndex(of: 0x0A) else { logs[url.path] = log; return log.turn }
-        for line in data[data.startIndex...last].split(separator: 0x0A) { Self.apply(line, to: &log.turn) }
+        for line in data[data.startIndex...last].split(separator: 0x0A) {
+            Self.apply(line, to: &log.turn)
+            if let found = Self.limits(line) { log.usage = found }
+        }
+        if let read = log.usage.first?.read, read >= usage.first?.read ?? .distantPast { usage = log.usage }
         log.offset += UInt64(last + 1 - data.startIndex)
         logs[url.path] = log
         return log.turn
+    }
+
+    static func limits(_ line: Data) -> [Usage]? {
+        guard line.range(of: Data(#""rate_limits""#.utf8)) != nil, let entry = Files.object(line),
+              let payload = entry["payload"] as? [String: Any], payload["type"] as? String == "token_count",
+              let limits = payload["rate_limits"] as? [String: Any], let read = date(iso: entry["timestamp"] as? String) else { return nil }
+        let found = Usage.codex(limits, read: read)
+        return found.isEmpty ? nil : found
     }
 
     private static let markers = ["task_started", "task_complete", "turn_aborted", "turn_context", "_call"].map { Data($0.utf8) }

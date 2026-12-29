@@ -16,13 +16,17 @@ import SwiftUI
             s(.codex, "Review calendar sync", "assembly", .finished, "done", 900),
             s(.antigravity, "Import price list", "sales", .finished, "stopped with an error", 1500, .failed),
             s(.claude, "Try a new layout", "website", .finished, "stopped", 2100, .stopped),
-        ], problems: [:], updated: now)
+        ], problems: [:], updated: now, usage: [
+            Usage(tool: .codex, minutes: 300, percent: 84, resets: now.addingTimeInterval(7000), read: now.addingTimeInterval(-600)),
+            Usage(tool: .codex, minutes: 10080, percent: 37, resets: now.addingTimeInterval(400000), read: now.addingTimeInterval(-600)),
+        ])
         var broken = full; broken.problems = [.codex: "x"]; broken.updated = now.addingTimeInterval(-40)
+        broken.usage = [Usage(tool: .codex, minutes: 10080, percent: 37, resets: now.addingTimeInterval(-60), read: now.addingTimeInterval(-200000))]
         let cases: [(String, Snapshot, NSAppearance.Name)] = [
             ("light", full, .aqua), ("dark", full, .darkAqua), ("broken", broken, .aqua), ("empty", Snapshot(updated: now), .aqua),
         ]
         for (name, snapshot, look) in cases {
-            let size = NSSize(width: 420, height: name == "empty" ? 260 : 560)
+            let size = NSSize(width: 420, height: name == "empty" ? 300 : 760)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: look)
             let view = NSHostingView(rootView: StatusView(monitor: Monitor(snapshot: snapshot)))

@@ -8,8 +8,11 @@ import AppKit
         func row(_ key: String, _ group: Group) -> Session {
             Session(tool: .claude, key: key, title: "Session " + key, project: "docs", group: group, detail: "", since: now)
         }
+        UserDefaults.standard.removeObject(forKey: "playsSounds")
+        var heard: [Alert] = []
         let monitor = Monitor(snapshot: Snapshot(updated: now), refreshes: false)
         let delegate = AppDelegate(monitor: monitor)
+        delegate.play = { heard.append($0) }
         delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         var bad = 0
         func expect(_ name: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", name); if !ok { bad += 1 } }
@@ -25,7 +28,7 @@ import AppKit
         monitor.set(Snapshot(sessions: [row("a", .needsYou), row("b", .needsYou), row("c", .working), row("d", .finished)], updated: now)); settle()
         expect("two need you, one working", app.dockTile.badgeLabel == "2" && title() == "* 2  * 1"); picture("both")
         let menu = delegate.statusItem.menu!; delegate.menuNeedsUpdate(menu)
-        expect("menu lists them", menu.items.map(\.title) == ["Needs you", "Session a — Claude", "Session b — Claude", "Working", "Session c — Claude", "", "Show Agent Status", "Quit Agent Status"])
+        expect("menu lists them", menu.items.map(\.title) == ["Needs you", "Session a — Claude", "Session b — Claude", "Working", "Session c — Claude", "", "Play Sounds", "Show Agent Status", "Quit Agent Status"])
         monitor.set(Snapshot(sessions: [row("c", .working)], updated: now)); settle()
         expect("answered: number goes away", app.dockTile.badgeLabel == nil && title() == "* 1"); picture("working")
         delegate.window.performClose(nil); settle()
@@ -34,6 +37,18 @@ import AppKit
         expect("still counts while closed", app.dockTile.badgeLabel == "1")
         _ = delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false); settle()
         expect("Dock click brings it back", delegate.window.isVisible)
+        monitor.set(Snapshot(updated: now)); settle(); heard = []
+        monitor.set(Snapshot(sessions: [row("n", .working)], updated: now)); settle()
+        monitor.set(Snapshot(sessions: [row("n", .needsYou)], updated: now)); settle()
+        expect("sound when one needs you", heard == [.needsYou])
+        delegate.toggleSounds()
+        monitor.set(Snapshot(sessions: [row("n", .working)], updated: now)); settle()
+        monitor.set(Snapshot(sessions: [row("n", .needsYou)], updated: now)); settle()
+        expect("off stays silent and is remembered", heard == [.needsYou] && !Monitor(refreshes: false).playsSounds)
+        delegate.menuNeedsUpdate(menu)
+        expect("menu shows it off", menu.items.first { $0.title == "Play Sounds" }?.state == .off)
+        UserDefaults.standard.removeObject(forKey: "playsSounds")
+        expect("both sounds exist", NSSound(named: "Glass") != nil && NSSound(named: "Pop") != nil)
         exit(bad == 0 ? 0 : 1)
     }
 }

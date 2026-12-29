@@ -9,6 +9,10 @@ final class Monitor: ObservableObject {
     private var timer: DispatchSourceTimer?
 
     private let refreshes: Bool
+    /// The app's only setting, kept with its own preferences.
+    @Published var playsSounds = UserDefaults.standard.object(forKey: "playsSounds") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(playsSounds, forKey: "playsSounds") }
+    }
 
     /// Checks pass made-up sessions and turn refreshing off.
     init(snapshot: Snapshot = Snapshot(), refreshes: Bool = true) { self.snapshot = snapshot; self.refreshes = refreshes }

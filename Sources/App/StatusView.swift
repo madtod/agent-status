@@ -6,6 +6,10 @@ struct StatusView: View {
     var body: some View {
         VStack(spacing: 0) {
             content(monitor.snapshot)
+            if monitor.snapshot.updated != nil {
+                Divider()
+                TimelineView(.periodic(from: .now, by: 30)) { time in UsageView(usage: monitor.snapshot.usage, now: time.date) }
+            }
             Divider()
             // On its own clock, so a stuck refresh still shows up as old.
             TimelineView(.periodic(from: .now, by: 5)) { time in footer(monitor.snapshot, now: time.date) }
@@ -70,6 +74,12 @@ struct StatusView: View {
             HStack {
                 Text("Read-only")
                 Spacer()
+                Button { monitor.playsSounds.toggle() } label: {
+                    Image(systemName: monitor.playsSounds ? "speaker.wave.2" : "speaker.slash").frame(width: 18)
+                }
+                .buttonStyle(.plain)
+                .help(monitor.playsSounds ? "Sounds are on. Click to turn them off." : "Sounds are off. Click to turn them on.")
+                .accessibilityLabel(monitor.playsSounds ? "Turn sounds off" : "Turn sounds on")
                 if let age {
                     if age > 10 { Label("Last updated \(age) s ago", systemImage: "exclamationmark.triangle").foregroundStyle(.primary) }
                     else { Text("Up to date") }
@@ -78,6 +88,52 @@ struct StatusView: View {
         }
         .font(.caption).foregroundStyle(.secondary)
         .padding(.horizontal, 16).padding(.vertical, 8)
+    }
+}
+
+struct UsageView: View {
+    let usage: [Usage]
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Plan limits").font(.subheadline).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            ForEach(usage) { bar($0) }
+            Text(usage.isEmpty ? "None saved on this Mac yet." : "Claude and Antigravity save no up-to-date figure on this Mac.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    private func bar(_ u: Usage) -> some View {
+        let reset = u.hasReset(at: now)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(u.name)
+                Spacer()
+                Text(reset ? "Reset since last use" : "\(Int(u.percent.rounded()))% used").monospacedDigit()
+            }
+            GeometryReader { space in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.2))
+                    if !reset && u.percent > 0 {
+                        Capsule().fill(u.percent >= 95 ? Color.red : u.percent >= 80 ? .orange : .blue)
+                            .frame(width: max(5, space.size.width * u.percent / 100))
+                    }
+                }
+            }
+            .frame(height: 5).accessibilityHidden(true)
+            Text(note(u, reset)).font(.caption).foregroundStyle(.secondary)
+        }
+        .font(.callout)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func note(_ u: Usage, _ reset: Bool) -> String {
+        let day = Date.FormatStyle().weekday(.abbreviated).day().month(.abbreviated).hour().minute()
+        let read = Calendar.current.isDate(u.read, inSameDayAs: now) ? u.read.formatted(date: .omitted, time: .shortened) : u.read.formatted(day)
+        return reset ? "Last recorded \(read)" : "Resets \(u.resets.formatted(day)) · as of \(read)"
     }
 }
 

@@ -5,6 +5,7 @@ struct Snapshot {
     /// Tools that could not be read this time, with the reason.
     var problems: [Tool: String] = [:]
     var updated: Date?
+    var usage: [Usage] = []
 
     /// "1 needs you, 2 working", or that nothing needs you.
     var summary: String {
@@ -36,6 +37,7 @@ final class Board {
                 result.problems[tool] = (error as? ReadError)?.message ?? error.localizedDescription
             }
         }
+        result.usage = codex.usage
         return result
     }
 }

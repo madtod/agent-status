@@ -84,7 +84,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
 
 @main struct Checks {
     static func main() {
-        text(); claude(); codex(); antigravity(); chatgpt(); together()
+        text(); claude(); codex(); antigravity(); chatgpt(); usage(); alerts(); together()
         print(failures == 0 ? "PASS: \(passed) checks" : "\(failures) of \(passed + failures) checks failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -173,6 +173,45 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         check("chatgpt chat has no status", { list($0, 240) }) { s, h in only(s, .unknown, "last change seen") && s.sessions[0].since == h.now.addingTimeInterval(-240) }
         check("chatgpt old or local chats stay out", { list($0, 4000); list($0, 100, kind: "vscode") }) { s, _ in s.sessions.isEmpty && s.problems.isEmpty }
         check("broken chatgpt list keeps codex", { $0.codexChat(); $0.codexTurn(reviewer: "user"); $0.write(".codex/sqlite/codex.db", "not a database, but long enough to look like a file") }) { s, _ in s.sessions.count == 1 && s.sessions[0].tool == .codex && s.problems.keys.contains(.chatgpt) }
+    }
+
+    static func usage() {
+        func limits(_ h: Home, _ percent: Double, ago: Double, id: String = "x1", limit: String = "codex", second: Double? = nil) {
+            func window(_ p: Double, _ m: Int) -> [String: Any] { ["used_percent": p, "window_minutes": m, "resets_at": Int(h.now.timeIntervalSince1970) + 5000] }
+            h.log("event_msg", ["type": "token_count", "rate_limits": ["limit_id": limit, "primary": window(percent, second == nil ? 10080 : 300),
+                                                                         "secondary": second.map { window($0, 10080) } ?? NSNull()] as [String: Any]], ago: ago, id: id)
+        }
+        check("codex weekly limit", { $0.codexChat(); $0.codexTurn(reviewer: "user"); limits($0, 12, ago: 90) }) { s, h in
+            s.usage.count == 1 && s.usage[0].name == "Codex weekly" && s.usage[0].percent == 12 && !s.usage[0].hasReset(at: h.now) && s.usage[0].hasReset(at: h.now.addingTimeInterval(5000))
+        }
+        check("codex two limits, short one first", { $0.codexChat(); $0.codexTurn(reviewer: "user"); limits($0, 40, ago: 90, second: 7) }) { s, _ in s.usage.map(\.name) == ["Codex 5-hour", "Codex weekly"] && s.usage.map(\.percent) == [40, 7] }
+        check("newest chat's limit wins", { h in for id in ["x1", "x2"] { h.codexChat(id); h.codexTurn(id, reviewer: "user") }; limits(h, 30, ago: 20); limits(h, 10, ago: 90, id: "x2") }) { s, _ in s.usage.map(\.percent) == [30] }
+        check("background chat still gives the limit", { $0.codexChat(source: "subagent"); $0.codexTurn(reviewer: "user"); limits($0, 12, ago: 90) }) { s, _ in s.sessions.isEmpty && s.usage.count == 1 }
+        check("other allowances are ignored", { $0.codexChat(); $0.codexTurn(reviewer: "user"); limits($0, 99, ago: 90, limit: "codex_other") }) { s, _ in s.usage.isEmpty && s.sessions.count == 1 }
+        check("limit updates while running", { h in h.codexChat(); h.codexTurn(reviewer: "user"); limits(h, 12, ago: 90); _ = h.read(); limits(h, 13, ago: 50) }) { s, _ in s.usage.map(\.percent) == [13] }
+    }
+
+    static func alerts() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        func row(_ g: Group, _ since: Double = -100, _ o: Outcome = .done, key: String = "a") -> Session {
+            Session(tool: .claude, key: key, title: "", project: "", group: g, outcome: o, detail: "", since: t.addingTimeInterval(since))
+        }
+        func run(_ name: String, _ steps: [[Session]], _ want: [Alert?], broken: Int? = nil) {
+            var a = Alerts()
+            let got = steps.enumerated().map { a.next(Snapshot(sessions: $1, problems: $0 == broken ? [.claude: "x"] : [:], updated: t)) }
+            expect(name, got == want)
+        }
+        run("silent at start", [[row(.needsYou), row(.finished, key: "b")]], [nil])
+        run("needs you sounds once", [[row(.working)], [row(.needsYou)], [row(.needsYou, -90)]], [nil, .needsYou, nil])
+        run("finished sounds once", [[row(.working)], [row(.finished, -1)], [row(.finished, -1)]], [nil, .finished, nil])
+        run("failed sounds", [[row(.working)], [row(.finished, -1, .failed)]], [nil, .finished])
+        run("stopped by you is silent", [[row(.working)], [row(.finished, -1, .stopped)]], [nil, nil])
+        run("answered and asked again", [[row(.needsYou)], [row(.working)], [row(.needsYou)]], [nil, nil, .needsYou])
+        run("needs you comes first", [[row(.working), row(.working, key: "b")], [row(.finished), row(.needsYou, key: "b")]], [nil, .needsYou])
+        run("new and quick", [[], [row(.finished, -2)]], [nil, .finished])
+        run("old one appearing is silent", [[], [row(.finished, -500), row(.needsYou, -500, key: "b")]], [nil, nil])
+        run("very short second turn", [[row(.finished, -60)], [row(.finished, -1)]], [nil, .finished])
+        run("back after a read problem", [[row(.needsYou, -5)], [], [row(.needsYou, -5)]], [nil, nil, nil], broken: 1)
     }
 
     static func together() {

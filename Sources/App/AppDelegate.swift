@@ -8,6 +8,9 @@ import SwiftUI
     private(set) var statusItem: NSStatusItem!
     private var updates: AnyCancellable?
     private var shown: [Int]?
+    private var alerts = Alerts()
+    /// Checks listen here instead of making noise.
+    var play: (Alert) -> Void = { NSSound(named: $0 == .needsYou ? "Glass" : "Pop")?.play() }
 
     init(monitor: Monitor) { self.monitor = monitor }
 
@@ -44,7 +47,13 @@ import SwiftUI
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    @objc func toggleSounds() {
+        monitor.playsSounds.toggle()
+        if monitor.playsSounds { play(.needsYou) }
+    }
+
     private func show(_ s: Snapshot) {
+        if let alert = alerts.next(s), monitor.playsSounds { play(alert) }
         let needsYou = s.rows(.needsYou).count, working = s.rows(.working).count
         guard shown != [needsYou, working] else { return }
         shown = [needsYou, working]
@@ -92,6 +101,10 @@ import SwiftUI
         }
         if menu.items.isEmpty { menu.addItem(.sectionHeader(title: "Nothing needs you")) }
         menu.addItem(.separator())
+        let sound = NSMenuItem(title: "Play Sounds", action: #selector(toggleSounds), keyEquivalent: "")
+        sound.target = self
+        sound.state = monitor.playsSounds ? .on : .off
+        menu.addItem(sound)
         let open = NSMenuItem(title: "Show Agent Status", action: #selector(showWindow), keyEquivalent: "")
         open.target = self
         menu.addItem(open)

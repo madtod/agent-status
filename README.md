@@ -14,6 +14,13 @@ Only Apple's Command Line Tools are needed, not Xcode. That is why the code avoi
 The number on the Dock icon is how many sessions need you. The menu bar shows that number and how many are working.
 Closing the window leaves both running; quit from the menu bar or with ⌘Q.
 
+A sound plays when a session starts to need you (Glass) or finishes (Pop), but not when you stop one yourself.
+Turn sounds off with the speaker in the window or **Play Sounds** in the menu bar.
+
+**Plan limits** shows the Codex limit from the `rate_limits` in its newest session log, with the time it was recorded.
+Checked on 29 December 2026: Claude keeps its limits only inside the desktop app's compressed web storage, in a record that also
+holds chat data and was nine hours old, and Antigravity saves none. Neither is shown.
+
 ## Rules
 
 - Never write to another tool's files, change its settings or add hooks to it.
