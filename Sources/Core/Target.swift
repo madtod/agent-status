@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where a click on a session goes. Opening is all it does: nothing is sent or approved.
-enum Target: Equatable {
+enum Target: Equatable, Codable {
     /// A link to the chat itself, always handed to this app and no other.
     case link(URL, app: String)
     /// The app has no links to single chats, so only the app comes forward.

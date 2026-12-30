@@ -5,7 +5,7 @@ with recent ChatGPT chats and how much of your Claude and Codex plan limits is u
 It only watches: clicking a session opens its chat, and there is nothing to approve or answer in the app itself.
 
 <p align="center">
-  <img src="docs/light.png" width="49%" alt="The window in light mode: three sessions need you, three are working, one online chat, three finished, and four plan limit bars">
+  <img src="docs/light.png" width="49%" alt="The window in light mode: three sessions need you, three are working, one online chat, three finished, one pinned, and four plan limit bars">
   <img src="docs/dark.png" width="49%" alt="The same window in dark mode">
 </p>
 
@@ -24,6 +24,8 @@ The pictures on this page show the real window with made-up sessions.
 | Green tick | Finished | Done |
 | Red cross | Finished | Stopped with an error |
 | Grey square | Finished | Stopped before it was done |
+| Pin | Any | You pinned it, so it stays until you unpin it |
+| Dashed circle | Pinned | It was working or waiting when its tool last listed it; what it does now is not known |
 
 A plan limit bar is blue, turns orange at 80% and red at 95%.
 
@@ -82,6 +84,8 @@ To have it open by itself, add Agent Status in System Settings → General → L
   Turn them off with the speaker in the window or **Play Sounds** in the menu bar.
 - **Finished** sessions stay for an hour. Choose 1, 6 or 24 hours at the bottom of the window. **Clear now** takes them and
   the online chats off the list at once; the chats themselves stay in their own apps, and one you continue is listed again.
+- **Pin a chat** to keep it in the list until you unpin it: point at it and click the pin, or right-click it. A pinned chat that is working
+  or needs you is listed with the others and otherwise under **Pinned**, however old it is and also after **Clear now**.
 - **A session that ended with a question** counts as **Needs you** for up to a day.
 - **Online chats** are ChatGPT chats. They run on ChatGPT's servers, so there is no live status for them.
 
@@ -138,6 +142,7 @@ Get the new version into the same folder (`git pull`, or download the ZIP again 
 Everything stays on your Mac. The app reads the tools' own local files, never goes online and never reads sign-in files or tokens.
 It shows each chat's title as the tool itself lists it, in the window and in the menu bar list, so anyone who sees your screen sees those
 titles. A Codex chat that has no name yet is listed by the first line of your first message.
+For a pinned chat, the app keeps the title, folder name, last state and link in its own preferences until you unpin it.
 Apart from that, it checks whether a last message ends with a question mark, but never shows, keeps or logs message text.
 Cursor's list of running chats also holds your prompts and an account id; the app uses neither.
 

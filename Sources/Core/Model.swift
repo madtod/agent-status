@@ -1,13 +1,13 @@
 import Foundation
 
-enum Tool: String, CaseIterable {
+enum Tool: String, CaseIterable, Codable {
     case claude = "Claude", codex = "Codex", antigravity = "Antigravity", cursor = "Cursor", chatgpt = "ChatGPT"
 }
 
 /// `unknown`: the tool does not record whether the session is working.
-enum Group: Int { case needsYou, working, unknown, finished }
+enum Group: Int, Codable { case needsYou, working, unknown, finished }
 
-enum Outcome { case done, stopped, failed }
+enum Outcome: String, Codable { case done, stopped, failed }
 
 struct Session: Identifiable, Equatable {
     let tool: Tool
@@ -23,6 +23,10 @@ struct Session: Identifiable, Equatable {
     var subagents = 0
     /// Nil when there is no chat to open, such as a session in a terminal.
     var target: Target?
+    /// False for a pinned chat that its tool no longer lists, shown as it was last seen.
+    var listed = true
+    /// Its place among the pinned chats, or nil when it is not pinned.
+    var pin: Int?
     var id: String { tool.rawValue + ":" + key }
 }
 

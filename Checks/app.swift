@@ -8,7 +8,7 @@ import AppKit
         func row(_ key: String, _ group: Group) -> Session {
             Session(tool: .claude, key: key, title: "Session " + key, project: "docs", group: group, detail: "", since: now, target: key == "c" ? nil : .claude("local_" + key))
         }
-        func forget() { for key in ["playsSounds", "keepFinishedHours", "finishedClearedAt", "onlineCleared", "showsUsage"] { UserDefaults.standard.removeObject(forKey: key) } }
+        func forget() { for key in ["playsSounds", "keepFinishedHours", "finishedClearedAt", "onlineCleared", "showsUsage", "pinned"] { UserDefaults.standard.removeObject(forKey: key) } }
         forget()
         var heard: [Alert] = []
         let monitor = Monitor(snapshot: Snapshot(updated: now), refreshes: false)
@@ -68,6 +68,18 @@ import AppKit
         expect("off stays silent and is remembered", heard == [.needsYou] && !Monitor(refreshes: false).playsSounds)
         delegate.menuNeedsUpdate(menu)
         expect("menu shows it off", menu.items.first { $0.title == "Play Sounds" }?.state == .off)
+        // The pin sits at the right end of the row's second line and shows while the pointer is on the row.
+        let old = Session(tool: .codex, key: "old", title: "Old chat", project: "docs", group: .finished, detail: "done", since: now.addingTimeInterval(-60), target: .codex("old"))
+        let pinSpot = NSPoint(x: view.bounds.width - 22, y: view.bounds.height - 65)
+        monitor.set(Snapshot(sessions: [old], updated: now)); monitor.hovered = old.id; settle(); opened = []
+        click(pinSpot)
+        expect("clicking the pin pins the chat and does not open it", monitor.snapshot.pinned.map(\.key) == ["old"] && opened.isEmpty)
+        monitor.set(Snapshot(updated: now.addingTimeInterval(200000))); monitor.hovered = nil; settle()
+        expect("it stays, also after a restart", monitor.snapshot.pinned.map(\.key) == ["old"] && Monitor(snapshot: Snapshot(updated: now), refreshes: false).snapshot.pinned.map(\.key) == ["old"])
+        click(spot)
+        expect("clicking it still opens the chat", opened == [.codex("old")!])
+        click(pinSpot)
+        expect("clicking the pin again lets it go", monitor.snapshot.sessions.isEmpty && Monitor(snapshot: Snapshot(updated: now), refreshes: false).snapshot.sessions.isEmpty && opened.count == 1)
         // Folded, the Plan limits line sits just above the two lines at the bottom, so a click there unfolds it.
         monitor.showsUsage = false; settle()
         expect("folded bars are remembered", !Monitor(refreshes: false).showsUsage)

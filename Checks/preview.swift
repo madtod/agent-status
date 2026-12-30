@@ -49,11 +49,16 @@ final class TallWindow: NSWindow {
         var folded = broken; folded.problems = [:]; folded.updated = now; folded.usage = full.usage
         let cases: [(String, Snapshot, NSAppearance.Name, CGFloat)] = [
             ("folded", folded, .aqua, 350),
-            ("light", full, .aqua, 936), ("dark", full, .darkAqua, 936), ("broken", broken, .aqua, 440), ("empty", Snapshot(updated: now), .aqua, 440),
+            ("light", full, .aqua, 975), ("dark", full, .darkAqua, 975), ("broken", broken, .aqua, 440), ("empty", Snapshot(updated: now), .aqua, 440),
         ]
+        UserDefaults.standard.removeObject(forKey: "pinned")
         for (name, snapshot, look, height) in cases {
             let monitor = Monitor(snapshot: snapshot, refreshes: false)
             monitor.showsUsage = name != "folded"
+            if name == "light" || name == "dark" {
+                monitor.togglePin(s(.claude, "Holiday packing list", "travel", .finished, "done", 260000))
+                monitor.togglePin(snapshot.sessions.first { $0.title == "Fix unit totals" }!)
+            }
             let window = TallWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: height),
                                     styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.title = "Agent status"
@@ -63,6 +68,7 @@ final class TallWindow: NSWindow {
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))
             save(window.contentView!.superview!, name, corner: 12)
             window.orderOut(nil)
+            UserDefaults.standard.removeObject(forKey: "pinned")
         }
         let bar = Bar(frame: NSRect(x: 0, y: 0, width: 360, height: 32))
         bar.appearance = NSAppearance(named: .aqua)

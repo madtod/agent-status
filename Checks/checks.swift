@@ -117,7 +117,7 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
 
 @main struct Checks {
     static func main() {
-        text(); claude(); codex(); antigravity(); cursor(); chatgpt(); usage(); alerts(); targets(); together(); databases(); keeping(); warnings()
+        text(); claude(); codex(); antigravity(); cursor(); chatgpt(); usage(); alerts(); targets(); together(); databases(); keeping(); warnings(); pins()
         print(failures == 0 ? "PASS: \(passed) checks" : "\(failures) of \(passed + failures) checks failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -532,6 +532,36 @@ func only(_ s: Snapshot, _ g: Group, _ detail: String) -> Bool { s.problems.isEm
         expect("warns from 80%, fullest first", named([use(.claude, 80), use(.codex, 96)]) == [96, 80])
         expect("no warning once a limit has reset", named([use(.claude, 99, resets: 0)]).isEmpty)
         expect("orange from 80%, red from 95%", use(.claude, 94.9).level == .high && use(.claude, 95).level == .nearlyOut)
+    }
+
+    static func pins() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        func row(_ key: String, _ g: Group, _ ago: Double, _ title: String = "", _ tool: Tool = .codex) -> Session {
+            Session(tool: tool, key: key, title: title, project: "p", group: g, detail: "done", since: t.addingTimeInterval(-ago), target: .codex(key))
+        }
+        func snap(_ rows: [Session], _ later: Double = 0) -> Snapshot { Snapshot(sessions: rows, updated: t.addingTimeInterval(later)) }
+        func show(_ s: Snapshot, _ pins: [Pin]) -> Snapshot { s.keeping(.hour, clearedAt: t, clearedOnline: ["ChatGPT:o": t], pins: pins) }
+        func keys(_ rows: [Session]) -> String { rows.map(\.key).joined() }
+        let all = snap([row("a", .finished, 60), row("b", .finished, 90000), row("o", .unknown, 5, "", .chatgpt), row("w", .working, 50), row("q", .needsYou, 50)])
+        var pins: [Pin] = []
+        for key in ["b", "o", "w", "q"] { pins.toggle(all.sessions.first { $0.key == key }!) }
+        let s = show(all, pins)
+        expect("pinned ones stay after clearing and past the hour", keys(s.pinned) == "bo" && s.rows(.finished).isEmpty && s.rows(.unknown).isEmpty, keys(s.sessions))
+        expect("pinned ones at work or waiting stay with the others", keys(s.rows(.working)) == "w" && keys(s.rows(.needsYou)) == "q" && s.summary == "1 needs you, 1 working")
+        pins = pins.following(all, before: Snapshot())
+        let gone = snap([], 10), later = pins.following(gone, before: snap(all.sessions, 8)), left = show(gone, later)
+        expect("pinned ones stay when no longer listed", keys(left.pinned) == "bowq" && left.sessions.allSatisfy { !$0.listed && $0.target != nil }, keys(left.pinned))
+        expect("not shown as working or waiting then", left.pinned[2].detail == "last seen working" && left.pinned[3].detail == "last seen waiting for you"
+            && left.pinned[2].since == t.addingTimeInterval(8) && left.pinned[0].since == t.addingTimeInterval(-90000) && left.summary == "nothing needs you")
+        expect("still the same a refresh later", later.following(snap([], 12), before: gone) == later)
+        expect("follows a new title", pins.following(snap([row("b", .finished, 5, "New name")]), before: all).first?.title == "New name")
+        expect("saved and read again", [Pin](saved: later.saved) == later && [Pin](saved: [Data([1, 2])] + later.saved) == later)
+        expect("nothing changes before the first refresh", pins.following(Snapshot(), before: all) == pins && Snapshot().keeping(.hour, clearedAt: nil, pins: pins).sessions.isEmpty)
+        pins.toggle(all.sessions[1])
+        expect("unpinning lets it go", keys(show(all, pins).pinned) == "o")
+        var a = Alerts()
+        let back = [show(all, later), left, show(all, later)].map { a.next($0) }
+        expect("a pinned chat going from the list makes no sound", back[0] == nil && back[1] == nil, back)
     }
 
     static func targets() {

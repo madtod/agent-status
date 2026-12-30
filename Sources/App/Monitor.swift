@@ -29,6 +29,16 @@ final class Monitor: ObservableObject {
     /// The online chats that were cleared, with the last change each had then.
     private var clearedOnline = UserDefaults.standard.dictionary(forKey: "onlineCleared") as? [String: Date] ?? [:]
 
+    private var pins = [Pin](saved: UserDefaults.standard.array(forKey: "pinned") as? [Data] ?? []) {
+        didSet { if pins != oldValue { UserDefaults.standard.set(pins.saved, forKey: "pinned") } }
+    }
+
+    /// Pins a chat so that it stays listed, or unpins it.
+    func togglePin(_ row: Session) {
+        pins.toggle(row)
+        set(latest)
+    }
+
     /// Checks pass made-up sessions and turn refreshing off.
     init(snapshot: Snapshot = Snapshot(), refreshes: Bool = true) { self.refreshes = refreshes; set(snapshot) }
 
@@ -51,8 +61,9 @@ final class Monitor: ObservableObject {
     @Published var hovered: String?
 
     func set(_ snapshot: Snapshot) {
+        pins = pins.following(snapshot, before: latest)
         latest = snapshot
-        self.snapshot = snapshot.keeping(keepFinished, clearedAt: clearedAt, clearedOnline: clearedOnline)
+        self.snapshot = snapshot.keeping(keepFinished, clearedAt: clearedAt, clearedOnline: clearedOnline, pins: pins)
     }
 
     func start() {

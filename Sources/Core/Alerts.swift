@@ -11,13 +11,15 @@ struct Alerts {
     mutating func next(_ s: Snapshot) -> Alert? {
         guard let now = s.updated else { return nil }
         var found: Alert?
-        for row in s.sessions {
+        // A pinned chat that is no longer listed is not news.
+        let listed = s.sessions.filter(\.listed)
+        for row in listed {
             guard started, let alert = Self.alert(row, before: known[row.id], now: now) else { continue }
             if found != .needsYou { found = alert }
         }
         // A tool that can't be read right now keeps its last state, so nothing sounds when it comes back unchanged.
         known = known.filter { s.problems[$0.value.tool] != nil }
-        for row in s.sessions { known[row.id] = row }
+        for row in listed { known[row.id] = row }
         started = true
         return found
     }

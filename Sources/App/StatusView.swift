@@ -27,6 +27,7 @@ struct StatusView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     section("Needs you", s.rows(.needsYou), highlighted: true)
                     section("Working", s.rows(.working))
+                    section("Pinned", s.pinned)
                     section("Online chats", s.rows(.unknown), note: "No live status")
                     section("Finished", s.rows(.finished), note: monitor.keepFinished.note)
                 }
@@ -56,19 +57,37 @@ struct StatusView: View {
         }
     }
 
-    @ViewBuilder private func clickable(_ row: Session) -> some View {
-        if let target = row.target {
-            Button { monitor.open(target) } label: {
-                SessionRow(row: row, hint: hint(row, target)).contentShape(Rectangle())
-                    .background(Color.primary.opacity(monitor.hovered == row.id ? 0.08 : 0))
+    private func clickable(_ row: Session) -> some View {
+        ZStack {
+            if let target = row.target {
+                Button { monitor.open(target) } label: {
+                    SessionRow(row: row, hint: hint(row, target)).contentShape(Rectangle())
+                        .background(Color.primary.opacity(monitor.hovered == row.id ? 0.08 : 0))
+                }
+                .buttonStyle(.plain)
+            } else {
+                SessionRow(row: row, hint: "No chat to open").contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .onHover { inside in
-                if inside { monitor.hovered = row.id } else if monitor.hovered == row.id { monitor.hovered = nil }
-            }
-        } else {
-            SessionRow(row: row, hint: "No chat to open")
         }
+        // Beside the row's button, not inside it, so a click on the pin does not open the chat.
+        .overlay(alignment: .bottomTrailing) {
+            if row.pin != nil || monitor.hovered == row.id { pinButton(row) }
+        }
+        .onHover { inside in
+            if inside { monitor.hovered = row.id } else if monitor.hovered == row.id { monitor.hovered = nil }
+        }
+        .contextMenu { Button(row.pin == nil ? "Pin" : "Unpin") { monitor.togglePin(row) } }
+    }
+
+    private func pinButton(_ row: Session) -> some View {
+        Button { monitor.togglePin(row) } label: {
+            Image(systemName: row.pin == nil ? "pin" : "pin.fill").font(.system(size: 10)).foregroundStyle(.secondary)
+                .frame(width: 26, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 9).padding(.bottom, 2)
+        .help(row.pin == nil ? "Keep this chat in the list" : "Unpin this chat")
+        .accessibilityLabel(row.pin == nil ? "Pin \(row.title)" : "Unpin \(row.title)")
     }
 
     private func hint(_ row: Session, _ target: Target) -> String {
@@ -114,7 +133,7 @@ struct StatusView: View {
                 .accessibilityLabel(monitor.playsSounds ? "Turn sounds off" : "Turn sounds on")
                 if let age {
                     if age > 10 { Label("Last updated \(age) s ago", systemImage: "exclamationmark.triangle").foregroundStyle(.primary) }
-                    else { Text("Up to date") }
+                    else { Text("Live").help("The list refreshes every two seconds.") }
                 }
             }
         }
@@ -244,7 +263,7 @@ struct SessionRow: View {
         switch row.group {
         case .needsYou: return "exclamationmark.circle.fill"
         case .working: return "circle.fill"
-        case .unknown: return "cloud"
+        case .unknown: return row.tool == .chatgpt ? "cloud" : "circle.dashed"
         case .finished: return row.outcome == .done ? "checkmark" : row.outcome == .failed ? "xmark" : "stop.fill"
         }
     }
@@ -261,7 +280,7 @@ struct SessionRow: View {
     private func time(at now: Date) -> String {
         let seconds = elapsed(since: row.since, now: now)
         switch row.group {
-        case .finished, .unknown: return seconds < 60 ? "just now" : seconds < 3600 ? "\(seconds / 60) min ago" : "\(seconds / 3600) h ago"
+        case .finished, .unknown: return seconds < 60 ? "just now" : seconds < 3600 ? "\(seconds / 60) min ago" : seconds < 172800 ? "\(seconds / 3600) h ago" : "\(seconds / 86400) days ago"
         case .needsYou: return seconds < 60 ? "\(seconds) s" : seconds < 3600 ? "\(seconds / 60) min" : "\(seconds / 3600) h"
         case .working:
             let clock = String(format: "%d:%02d", seconds / 60 % 60, seconds % 60)
